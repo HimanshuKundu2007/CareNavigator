@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from config import CORS_ORIGINS
 from database import Base, SessionLocal, engine
 from seed import seed_database
@@ -59,8 +62,11 @@ app.include_router(conversations.router)
 app.include_router(settings.router)
 
 
-@app.get("/")
-def root():
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+
+@app.get("/api/health")
+def health():
     return {
         "name": "CareNavigator API",
         "version": "2.0.0",
@@ -69,3 +75,26 @@ def root():
         "docs": "/docs",
         "demo_notice": "All records are fictional demonstration data. Administrative assistance only.",
     }
+
+
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/")
+    def serve_frontend_root():
+        return FileResponse(str(FRONTEND_DIST / "index.html"))
+
+    @app.get("/{full_path:path}")
+    def serve_frontend_spa(full_path: str):
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+            return {"detail": "Not found"}
+        candidate = FRONTEND_DIST / full_path
+        if candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(FRONTEND_DIST / "index.html"))
+else:
+    @app.get("/")
+    def root():
+        return health()
