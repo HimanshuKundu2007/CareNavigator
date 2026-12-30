@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Menu, XCircle } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
+import { CareBot } from './components/CareBot';
 import { Overview } from './views/Overview';
 import { Patients } from './views/Patients';
 import { Appointments } from './views/Appointments';
@@ -87,9 +88,12 @@ export function App() {
         </main>
       </div>
 
+      {/* Floating CareBot Guide */}
+      <CareBot activePage={page} onNavigate={setPage} openTicketCount={openTicketCount} />
+
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-md">
+        <div className="fixed bottom-5 left-5 z-50 max-w-md">
           <div
             className={`flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${
               toast.type === 'error'
