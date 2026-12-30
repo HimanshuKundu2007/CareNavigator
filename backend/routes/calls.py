@@ -35,10 +35,18 @@ class CallWebhookPayload(BaseModel):
 
 def _serialize_call(c: models.Call, patient_map: dict[int, models.Patient]):
     p = patient_map.get(c.patient_id) if c.patient_id else None
-    try:
-        actions = json.loads(c.actions_performed_json or "[]")
-    except Exception:
-        actions = []
+    raw_actions = c.actions_performed_json
+    if isinstance(raw_actions, list):
+        actions = raw_actions
+    else:
+        try:
+            actions = json.loads(raw_actions or "[]")
+            if isinstance(actions, str):
+                actions = json.loads(actions)
+            if not isinstance(actions, list):
+                actions = []
+        except Exception:
+            actions = []
     return {
         "id": c.id,
         "patient_id": c.patient_id,

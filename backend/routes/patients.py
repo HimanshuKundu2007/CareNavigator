@@ -10,6 +10,32 @@ from services.audit_service import log_audit
 router = APIRouter(prefix="/api/patients", tags=["Patients"])
 
 
+def _safe_json_list(raw):
+    if isinstance(raw, list):
+        return raw
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, str):
+            parsed = json.loads(parsed)
+        return parsed if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _serialize_conversation_brief(c: models.Conversation):
+    return {
+        "id": c.id,
+        "language": c.language,
+        "status": c.status,
+        "active_agent": c.active_agent,
+        "transcript": c.transcript,
+        "messages": _safe_json_list(c.messages_json),
+        "created_at": c.created_at.isoformat(),
+    }
+
+
 @router.get("", response_model=List[PatientOut])
 def list_patients(
     search: Optional[str] = Query(default=None),
@@ -68,18 +94,7 @@ def get_patient_detail(patient_id: int, db: Session = Depends(get_db)):
             }
             for a in appointments
         ],
-        "conversations": [
-            {
-                "id": c.id,
-                "language": c.language,
-                "status": c.status,
-                "active_agent": c.active_agent,
-                "transcript": c.transcript,
-                "messages": json.loads(c.messages_json or "[]"),
-                "created_at": c.created_at.isoformat(),
-            }
-            for c in conversations
-        ],
+        "conversations": [_serialize_conversation_brief(c) for c in conversations],
         "tickets": [
             {
                 "id": t.id,
