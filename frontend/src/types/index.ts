@@ -174,8 +174,6 @@ export interface AppSettings {
   };
   demo_mode: boolean;
   voice_stack: string;
-  livekit_configured?: boolean;
-  livekit_url?: string | null;
   sip_provider?: string;
   telephony_configured?: boolean;
   caller_id?: string | null;

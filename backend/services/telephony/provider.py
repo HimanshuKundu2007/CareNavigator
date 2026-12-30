@@ -20,9 +20,7 @@ import httpx
 from config import (
     get_indian_caller_id,
     get_sip_provider,
-    get_sip_trunk_id,
     get_webhook_secret,
-    is_livekit_configured,
 )
 
 INDIAN_MOBILE_REGEX = re.compile(r"^\+91[6-9]\d{9}$")
@@ -83,8 +81,8 @@ class UnconfiguredProvider(TelephonyProvider):
             provider="none",
             status="unconfigured",
             error=(
-                "No Indian SIP/telephony provider is configured. Set SIP_PROVIDER to 'plivo', 'exotel', "
-                "or 'livekit_sip' with valid KYC-approved credentials in backend/.env. "
+                "No Indian telephony provider is configured. Set SIP_PROVIDER to 'plivo' or 'exotel' "
+                "with valid KYC-approved credentials in backend/.env. "
                 "No real phone call was placed. Browser voice assistant remains fully usable."
             ),
         )
@@ -168,58 +166,11 @@ class ExotelProvider(TelephonyProvider):
             return CallResult(ok=False, provider=self.name, status="failed", error=str(exc))
 
 
-class LiveKitSIPProvider(TelephonyProvider):
-    name = "livekit_sip"
-
-    def place_outbound_call(self, to_number: str, call_id: int, language: str = "Hindi") -> CallResult:
-        trunk_id = get_sip_trunk_id()
-        caller_id = get_indian_caller_id()
-        if not (is_livekit_configured() and trunk_id and caller_id):
-            return CallResult(
-                ok=False,
-                provider=self.name,
-                status="unconfigured",
-                error="Missing LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET / LIVEKIT_SIP_TRUNK_ID / TELEPHONY_CALLER_ID.",
-            )
-        try:
-            from livekit import api as lk_api  # type: ignore  # optional dep in requirements-voice.txt
-            import asyncio
-
-            async def _dial():
-                client = lk_api.LiveKitAPI()
-                try:
-                    req = lk_api.CreateSIPParticipantRequest(
-                        sip_trunk_id=trunk_id,
-                        sip_call_to=to_number,
-                        room_name=f"carenav-call-{call_id}",
-                        participant_identity=f"patient-{call_id}",
-                        participant_name="Patient",
-                    )
-                    resp = await client.sip.create_sip_participant(req)
-                    return resp.sip_call_id
-                finally:
-                    await client.aclose()
-
-            sip_call_id = asyncio.run(_dial())
-            return CallResult(ok=True, provider=self.name, status="initiated", provider_call_id=sip_call_id)
-        except ImportError:
-            return CallResult(
-                ok=False,
-                provider=self.name,
-                status="unconfigured",
-                error="livekit-api is not installed yet. Install backend/requirements-voice.txt to enable LiveKit SIP dialing.",
-            )
-        except Exception as exc:
-            return CallResult(ok=False, provider=self.name, status="failed", error=str(exc))
-
-
 def get_telephony_provider() -> TelephonyProvider:
     provider = get_sip_provider()
     if provider == "plivo":
         return PlivoProvider()
     if provider == "exotel":
         return ExotelProvider()
-    if provider == "livekit_sip":
-        return LiveKitSIPProvider()
     return UnconfiguredProvider()
 

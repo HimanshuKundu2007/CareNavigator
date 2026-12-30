@@ -18,16 +18,21 @@ def utcnow() -> datetime:
 
 
 class Patient(Base):
-    """Represents a user/patient record in the Supabase `users` table."""
+    """Represents a user/patient/staff record in the Supabase `users` table."""
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
     patient_code = Column(String(32), unique=True, index=True, nullable=True)
     full_name = Column(String(150), nullable=False)
+    email = Column(String(180), unique=True, nullable=True)
     phone = Column(String(32), nullable=False)
-    preferred_language = Column(String(20), nullable=False, default="English")  # Hindi / English
+    role = Column(String(24), nullable=False, default="patient")  # patient / nurse / supervisor / admin
+    preferred_language = Column(String(20), nullable=False, default="English")
     assigned_clinic = Column(String(120), nullable=False, default="General Medicine")
     consent_status = Column(String(32), nullable=False, default="Granted")  # Granted / Pending / Declined
+    opted_out = Column(Boolean, nullable=False, default=False)
+    pin_hash = Column(String(256), nullable=True)
+    password_hash = Column(String(256), nullable=True)
     is_demo = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
@@ -65,6 +70,7 @@ class Appointment(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
+    request_id = Column(String(80), unique=True, index=True, nullable=True)  # Idempotency key
     patient_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     doctor_name = Column(String(150), nullable=False)
     department = Column(String(120), nullable=False)
@@ -72,6 +78,10 @@ class Appointment(Base):
     appointment_time = Column(String(32), nullable=False)
     status = Column(String(40), nullable=False, default="Pending")
     reminder_status = Column(String(40), nullable=False, default="Not Sent")
+    # Cancelled-session per-patient rebooking fields (Step 7)
+    proposed_slot_id = Column(Integer, nullable=True)
+    rebooking_status = Column(String(40), nullable=False, default="none")
+    # none / awaiting_patient_confirmation / confirmed / declined
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
@@ -115,7 +125,7 @@ class Conversation(Base):
 
 
 class CareTicket(Base):
-    """Represents nurse escalations and verification tasks in Supabase `escalations`."""
+    """Nurse escalations & verification tasks in Supabase `escalations`."""
     __tablename__ = "escalations"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -124,6 +134,10 @@ class CareTicket(Base):
     issue = Column(Text, nullable=False)
     assigned_staff = Column(String(120), nullable=False, default="Nurse Priya (Triage)")
     deadline = Column(String(40), nullable=False, default="Today, 5:00 PM")
+    # Real deadline & automatic supervisor escalation (Step 6) — NEVER auto-close
+    deadline_at = Column(DateTime(timezone=True), nullable=True)
+    escalated_to_supervisor = Column(Boolean, nullable=False, default=False)
+    supervisor_escalated_at = Column(DateTime(timezone=True), nullable=True)
     priority = Column(String(20), nullable=False, default="Medium")
     status = Column(String(32), nullable=False, default="Open")
     notes = Column(Text, nullable=True)
@@ -134,19 +148,18 @@ class CareTicket(Base):
 
 
 class Call(Base):
-    """Inbound and outbound Indian SIP / LiveKit calls."""
+    """Inbound and outbound Indian telephony calls (Plivo + Pipecat + Sarvam)."""
     __tablename__ = "calls"
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    direction = Column(String(16), nullable=False, default="outbound")  # inbound / outbound
-    provider = Column(String(32), nullable=False, default="none")  # livekit_sip / plivo / exotel / none
+    direction = Column(String(16), nullable=False, default="outbound")
+    provider = Column(String(32), nullable=False, default="none")
     provider_call_id = Column(String(128), unique=True, nullable=True)
     from_number = Column(String(32), nullable=True)
     to_number = Column(String(32), nullable=False)
     language = Column(String(20), nullable=False, default="Hindi")
     status = Column(String(32), nullable=False, default="initiated")
-    # initiated / ringing / connected / completed / failed / unconfigured
     duration_seconds = Column(Integer, nullable=False, default=0)
     consent_obtained = Column(Boolean, nullable=False, default=False)
     recording_url = Column(Text, nullable=True)
@@ -165,7 +178,7 @@ class CallTranscript(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     call_id = Column(Integer, ForeignKey("calls.id", ondelete="CASCADE"), nullable=False, index=True)
-    speaker = Column(String(24), nullable=False)  # patient / assistant / system
+    speaker = Column(String(24), nullable=False)
     text = Column(Text, nullable=False)
     language = Column(String(20), nullable=False, default="Hindi")
     timestamp = Column(DateTime, default=utcnow, nullable=False)
@@ -174,17 +187,16 @@ class CallTranscript(Base):
 
 
 class Reminder(Base):
-    """Scheduled reminders managed by APScheduler."""
     __tablename__ = "reminders"
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="CASCADE"), nullable=True)
-    channel = Column(String(24), nullable=False, default="in_app")  # in_app / voice_call / sms
+    channel = Column(String(24), nullable=False, default="in_app")
     message = Column(Text, nullable=False)
     scheduled_for = Column(DateTime, nullable=False)
     status = Column(String(32), nullable=False, default="scheduled")
-    # scheduled / pending_provider / sent / failed / cancelled
+    # scheduled / pending_provider / sent / skipped_opt_out / failed / cancelled
     delivery_note = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
     sent_at = Column(DateTime, nullable=True)
@@ -197,7 +209,7 @@ class UserConsent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    consent_type = Column(String(40), nullable=False)  # ai_call / call_recording / reminder_sms / data_processing
+    consent_type = Column(String(40), nullable=False)
     granted = Column(Boolean, nullable=False, default=False)
     channel = Column(String(32), nullable=False, default="app")
     recorded_at = Column(DateTime, default=utcnow, nullable=False)
@@ -206,7 +218,6 @@ class UserConsent(Base):
 
 
 class AuditLog(Base):
-    """Records all important operations and LangGraph tool executions in `agent_actions`."""
     __tablename__ = "agent_actions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -216,3 +227,34 @@ class AuditLog(Base):
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
     patient = relationship("Patient", back_populates="audit_logs")
+
+
+class AgentTrace(Base):
+    """Per-node execution trace for the real LangGraph workflow (Step 2 & 3)."""
+    __tablename__ = "agent_traces"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("conversation_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    patient_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    node_name = Column(String(60), nullable=False)
+    intent = Column(String(60), nullable=True)
+    input_summary = Column(Text, nullable=True)
+    output_summary = Column(Text, nullable=True)
+    status = Column(String(32), nullable=False, default="ok")
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class ApprovedInstruction(Base):
+    """Database-backed approved healthcare instructions with source & review date (Step 5)."""
+    __tablename__ = "approved_instructions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    topic = Column(String(120), unique=True, nullable=False, index=True)
+    department = Column(String(120), nullable=False)
+    service_name = Column(String(160), nullable=False)
+    content_en = Column(Text, nullable=False)
+    content_hi = Column(Text, nullable=False)
+    source = Column(String(200), nullable=False)
+    review_date = Column(String(32), nullable=False)  # ISO date YYYY-MM-DD
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)

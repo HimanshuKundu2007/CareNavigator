@@ -11,14 +11,17 @@ from services.scheduler_service import start_scheduler, stop_scheduler
 from routes import (
     appointments,
     assistant,
+    auth,
     calls,
     conversations,
     dashboard,
     patients,
     reminders,
+    services,
     settings,
+    speech,
     tickets,
-    voice,
+    traces,
 )
 
 
@@ -37,8 +40,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="CareNavigator API",
-    description="AI-Powered Healthcare Assistant — LangGraph, Gemini, LiveKit SIP, APScheduler, Supabase-ready.",
-    version="2.0.0",
+    description="AI-Powered Healthcare Assistant — LangGraph, Gemini, Whisper STT, Web Speech TTS, APScheduler, Supabase.",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
@@ -51,13 +54,16 @@ app.add_middleware(
 )
 
 app.include_router(dashboard.router)
+app.include_router(auth.router)
 app.include_router(patients.router)
 app.include_router(appointments.router)
 app.include_router(assistant.router)
 app.include_router(calls.router)
 app.include_router(reminders.router)
-app.include_router(voice.router)
+app.include_router(services.router)
+app.include_router(speech.router)
 app.include_router(tickets.router)
+app.include_router(traces.router)
 app.include_router(conversations.router)
 app.include_router(settings.router)
 

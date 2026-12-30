@@ -263,10 +263,12 @@ def process_message(
             new_pending = {"type": "confirm_appointment", "appointment_id": appt.id}
         suggested = ["Haan", "Reschedule karna hai"] if language.lower() == "hindi" else ["Yes", "Reschedule"]
 
-    elif intent == "confirm_identity_or_appt":
+    elif intent in ("confirm_identity", "confirm_appointment", "confirm_identity_or_appt"):
         active_agent = "Appointment Agent"
         if appt:
-            if pending and pending.get("type") == "identity_check":
+            if intent == "confirm_identity" or (
+                intent == "confirm_identity_or_appt" and pending and pending.get("type") == "identity_check"
+            ):
                 if language.lower() == "hindi":
                     reply = (
                         f"Aapki {appt.department} appointment {appt.appointment_date} ko "

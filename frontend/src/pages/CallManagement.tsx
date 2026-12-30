@@ -85,7 +85,7 @@ export const CallManagement: React.FC<CallManagementProps> = ({ onDataChanged, o
       <div>
         <h2 className="text-2xl font-bold text-[#0f2942]">Call Management & Indian SIP</h2>
         <p className="text-sm text-slate-600">
-          Inbound and outbound Indian mobile calling via LiveKit SIP, Plivo, or Exotel.
+          Inbound and outbound Indian mobile calling via Plivo + Pipecat + Sarvam (consented numbers only).
         </p>
       </div>
 

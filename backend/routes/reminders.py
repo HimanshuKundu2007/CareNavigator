@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 import models
 from services.audit_service import log_audit
-from services.scheduler_service import get_scheduler_status, process_due_reminders
+from services.scheduler_service import escalate_overdue_tickets, get_scheduler_status, process_due_reminders
 
 router = APIRouter(prefix="/api/reminders", tags=["Smart Reminders (APScheduler)"])
 
@@ -90,6 +90,12 @@ def create_reminder(payload: ReminderCreate, db: Session = Depends(get_db)):
 def run_due_now():
     count = process_due_reminders()
     return {"processed": count}
+
+
+@router.post("/escalate-overdue")
+def escalate_overdue_now():
+    count = escalate_overdue_tickets()
+    return {"escalated": count}
 
 
 @router.post("/{reminder_id}/cancel")

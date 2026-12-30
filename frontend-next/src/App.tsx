@@ -1,0 +1,114 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Menu, XCircle } from 'lucide-react';
+import { Sidebar } from './components/Sidebar';
+import { Overview } from './views/Overview';
+import { Patients } from './views/Patients';
+import { Appointments } from './views/Appointments';
+import { VoiceAssistant } from './views/VoiceAssistant';
+import { CallManagement } from './views/CallManagement';
+import { Reminders } from './views/Reminders';
+import { NurseDashboard } from './views/NurseDashboard';
+import { ConversationHistory } from './views/ConversationHistory';
+import { Settings } from './views/Settings';
+import { api } from './services/api';
+import type { PageId } from './types';
+
+interface ToastState {
+  msg: string;
+  type: 'success' | 'error';
+}
+
+export function App() {
+  const [page, setPage] = useState<PageId>('overview');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [openTicketCount, setOpenTicketCount] = useState(0);
+  const [toast, setToast] = useState<ToastState | null>(null);
+
+  const notify = (msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ msg, type });
+    window.setTimeout(() => setToast(null), 4000);
+  };
+
+  const bumpRefresh = () => setRefreshTick((t) => t + 1);
+
+  useEffect(() => {
+    api
+      .getDashboard()
+      .then((d) => setOpenTicketCount(d.metrics.open_care_tickets))
+      .catch(() => {});
+  }, [refreshTick]);
+
+  return (
+    <div className="min-h-screen flex bg-[#f5f9ff] text-[#0f2942]">
+      <Sidebar
+        activePage={page}
+        onSelect={setPage}
+        openTicketCount={openTicketCount}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Mobile / Status Header */}
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-sm border-b border-blue-100 px-4 lg:px-8 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 rounded-lg text-[#0f2942] hover:bg-[#eef5ff]"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="text-xs font-medium text-slate-500">
+              CareNavigator <span className="mx-1.5 text-blue-300">/</span>{' '}
+              <span className="text-[#0f2942] font-semibold capitalize">
+                {page === 'assistant' ? 'AI Voice Assistant' : page === 'nurse' ? 'Nurse Dashboard' : page}
+              </span>
+            </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 text-xs text-blue-700 bg-[#eef5ff] border border-blue-100 px-3 py-1 rounded-full font-medium">
+            Administrative Follow-up Demo • Fictional Data
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 lg:p-8 max-w-7xl w-full mx-auto">
+          {page === 'overview' && <Overview onNavigate={setPage} refreshTick={refreshTick} />}
+          {page === 'patients' && <Patients onDataChanged={bumpRefresh} onNotify={notify} />}
+          {page === 'appointments' && <Appointments onDataChanged={bumpRefresh} onNotify={notify} />}
+          {page === 'assistant' && <VoiceAssistant onDataChanged={bumpRefresh} onNotify={notify} />}
+          {page === 'calls' && <CallManagement onDataChanged={bumpRefresh} onNotify={notify} />}
+          {page === 'reminders' && <Reminders onDataChanged={bumpRefresh} onNotify={notify} />}
+          {page === 'nurse' && <NurseDashboard onDataChanged={bumpRefresh} onNotify={notify} refreshTick={refreshTick} />}
+          {page === 'conversations' && <ConversationHistory onNotify={notify} refreshTick={refreshTick} />}
+          {page === 'settings' && <Settings onDataChanged={bumpRefresh} onNotify={notify} />}
+        </main>
+      </div>
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-md">
+          <div
+            className={`flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium ${
+              toast.type === 'error'
+                ? 'bg-rose-600 text-white border-rose-700'
+                : 'bg-[#0f2942] text-white border-blue-900'
+            }`}
+          >
+            {toast.type === 'error' ? (
+              <XCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{toast.msg}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
+

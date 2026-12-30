@@ -12,6 +12,7 @@ from schemas import (
 )
 from services.appointment_service import (
     cancel_doctor_session,
+    confirm_rebook_appointment,
     create_appointment,
     get_available_slots,
     reschedule_appointment,
@@ -25,6 +26,7 @@ def _serialize_appt(a: models.Appointment, patient_map: dict[int, models.Patient
     p = patient_map.get(a.patient_id)
     return AppointmentOut(
         id=a.id,
+        request_id=a.request_id,
         patient_id=a.patient_id,
         patient_name=p.full_name if p else f"Patient #{a.patient_id}",
         patient_language=p.preferred_language if p else None,
@@ -34,6 +36,8 @@ def _serialize_appt(a: models.Appointment, patient_map: dict[int, models.Patient
         appointment_time=a.appointment_time,
         status=a.status,
         reminder_status=a.reminder_status,
+        proposed_slot_id=a.proposed_slot_id,
+        rebooking_status=a.rebooking_status or "none",
         notes=a.notes,
         created_at=a.created_at,
     )
@@ -89,6 +93,7 @@ def create_appt(payload: AppointmentCreate, db: Session = Depends(get_db)):
         appointment_time=payload.appointment_time,
         status=payload.status or "Pending",
         notes=payload.notes,
+        request_id=payload.request_id,
     )
     if err or not appt:
         raise HTTPException(status_code=400, detail=err or "Failed to create appointment")
@@ -190,4 +195,17 @@ def cancel_session(payload: CancelSessionRequest, db: Session = Depends(get_db))
         appointment_date=payload.appointment_date,
         reason=payload.reason or "Doctor session cancelled",
     )
+
+
+@router.post("/{appointment_id}/confirm-rebook", response_model=AppointmentOut)
+def confirm_rebook(
+    appointment_id: int,
+    confirmed: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    updated, err = confirm_rebook_appointment(db, appointment_id=appointment_id, confirmed=confirmed)
+    if err or not updated:
+        raise HTTPException(status_code=400, detail=err or "Could not process rebooking confirmation")
+    patient_map = {p.id: p for p in db.query(models.Patient).all()}
+    return _serialize_appt(updated, patient_map)
 

@@ -80,14 +80,8 @@ export const Settings: React.FC<SettingsProps> = ({ onDataChanged, onNotify }) =
         <div className="p-5 rounded-2xl bg-white border border-blue-100 shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-[#0f2942] font-semibold text-sm">
             <Bot className="w-4 h-4 text-blue-600" />
-            LiveKit Voice AI
+            Voice Stack (Whisper STT + Web Speech TTS)
           </div>
-          <p className="text-xs text-[#1e3a5f]">
-            LiveKit:{' '}
-            <strong className={settings?.livekit_configured ? 'text-emerald-700' : 'text-amber-700'}>
-              {settings?.livekit_configured ? 'Configured' : 'Browser Web Speech Fallback Active'}
-            </strong>
-          </p>
           <p className="text-xs text-slate-500">{settings?.voice_stack}</p>
         </div>
 

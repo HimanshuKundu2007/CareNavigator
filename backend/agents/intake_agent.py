@@ -2,50 +2,130 @@ import re
 from typing import Any, Dict, Optional, Tuple
 from services.gemini_service import classify_with_gemini, is_gemini_configured
 
+# Canonical intents handled explicitly by the CareNavigator router
+VALID_INTENTS = {
+    "confirm_identity",
+    "confirm_appointment",
+    "confirm_identity_or_appt",
+    "reschedule_request",
+    "cancel_request",
+    "already_visited",
+    "human_escalation",
+    "confirm_pending_action",
+    "reject_pending_action",
+    "reminder_query",
+    "safety_emergency",
+    "general",
+}
+
+# Comprehensive symptom & emergency terms (English, Hinglish, Devanagari)
+# ANY match triggers the fixed 108/112 safety message + staff Safety Alert ticket.
 EMERGENCY_KEYWORDS = [
-    "chest pain", "seene mein dard", "heart attack", "breathing", "saans",
-    "unconscious", "behosh", "bleeding", "khoon", "emergency", "severe pain",
-    "fever", "bukhar", "dizzy", "chakkar", "stroke", "ambulance", "vomit",
-    "सीने में दर्द", "सांस", "बुखार", "बेहोश", "इमरजेंसी", "खून",
+    # English symptoms & emergencies
+    "chest pain", "heart attack", "shortness of breath", "difficulty breathing",
+    "breathing", "breathless", "unconscious", "fainted", "fainting",
+    "bleeding", "blood", "emergency", "severe pain", "pain", "ache",
+    "fever", "high temperature", "dizzy", "dizziness", "stroke", "ambulance",
+    "vomit", "vomiting", "nausea", "cough", "coughing", "headache",
+    "swelling", "rash", "diarrhea", "loose motion", "palpitation", "palpitations",
+    "seizure", "paralysis", "choking", "burn", "injury", "accident", "weakness",
+    "cold", "sore throat", "stomach pain", "back pain", "symptom", "symptoms",
+    # Hinglish
+    "seene mein dard", "dard", "saans", "behosh", "chakkar", "khoon",
+    "bukhar", "ulti", "khansi", "sir dard", "pet dard", "sujan", "ghabrahat",
+    "kamzori", "jukham", "tabiyat kharab",
+    # Devanagari
+    "सीने में दर्द", "दर्द", "सांस", "बेहोश", "चक्कर", "खून", "बुखार",
+    "उल्टी", "खांसी", "सिर दर्द", "पेट दर्द", "इमरजेंसी", "सूजन", "घबराहट",
 ]
 
 DAY_PATTERNS = {
     "Monday": ["monday", "mon", "somwar", "सोमवार"],
     "Tuesday": ["tuesday", "tue", "tues", "mangalwar", "मंगलवार"],
     "Wednesday": ["wednesday", "wed", "budhwar", "बुधवार"],
-    "Thursday": ["thursday", "thu", "thur", "guruwar", "गुरुवार"],
+    "Thursday": ["thursday", "thu", "thur", "thurs", "guruwar", "गुरुवार"],
     "Friday": ["friday", "fri", "shukrawar", "शुक्रवार"],
     "Saturday": ["saturday", "sat", "shaniwar", "शनिवार"],
+    "Sunday": ["sunday", "sun", "raviwar", "रविवार"],
 }
 
-YES_WORDS = {
+YES_WORDS = [
     "yes", "haan", "ha", "han", "ji", "ji haan", "ok", "okay", "sure",
-    "confirm", "theek hai", "thik hai", "kar do", "kardo", "bilkul",
-    "go ahead", "please do", "yes please", "haan ji", "हां", "हाँ", "जी", "ठीक है", "कर दो",
-}
+    "confirm", "confirmed", "theek hai", "thik hai", "kar do", "kardo",
+    "bilkul", "go ahead", "please do", "yes please", "haan ji",
+    "हां", "हाँ", "जी", "ठीक है", "कर दो",
+]
 
-NO_WORDS = {
-    "no", "nahi", "na", "nahin", "mat karo", "cancel that", "rehne do", "नहीं", "ना",
-}
+NO_WORDS = [
+    "no", "nahi", "na", "nahin", "mat karo", "cancel that", "rehne do",
+    "can't", "cannot", "cant", "नहीं", "ना",
+]
+
+
+def _make_whole_word_pattern(phrase: str) -> re.Pattern[str]:
+    """Build a Unicode-safe whole-word / whole-phrase regex.
+    Uses (?<!\\w)...(?!\\w) for ASCII and whitespace/punctuation boundaries for Devanagari.
+    """
+    escaped = re.escape(phrase.strip().lower())
+    if re.search(r"[\u0900-\u097F]", phrase):
+        # Devanagari matras are not always treated as \w in Python regex
+        return re.compile(rf"(?:^|[\s,.;:!?।\"'()\-]){escaped}(?:$|[\s,.;:!?।\"'()\-])", re.IGNORECASE)
+    return re.compile(rf"(?<!\w){escaped}(?!\w)", re.IGNORECASE)
+
+
+def _matches_any(text: str, phrases: list[str]) -> Optional[str]:
+    """Return the first matched phrase using whole-word boundaries, else None."""
+    lower = text.lower()
+    for phrase in phrases:
+        if _make_whole_word_pattern(phrase).search(lower):
+            return phrase
+    return None
+
+
+def normalize_intent(raw_intent: Optional[str]) -> str:
+    """Ensure Gemini / rule-based intents always map to canonical router intent names."""
+    if not raw_intent:
+        return "general"
+    cleaned = raw_intent.strip().lower()
+    if cleaned in VALID_INTENTS:
+        return cleaned
+    aliases = {
+        "confirm": "confirm_appointment",
+        "confirmation": "confirm_appointment",
+        "confirm_identity_or_appointment": "confirm_identity_or_appt",
+        "reschedule": "reschedule_request",
+        "cancel": "cancel_request",
+        "visited": "already_visited",
+        "escalate": "human_escalation",
+        "human": "human_escalation",
+        "safety": "safety_emergency",
+        "emergency": "safety_emergency",
+        "symptom": "safety_emergency",
+        "reminder": "reminder_query",
+    }
+    return aliases.get(cleaned, "general")
 
 
 def detect_day(text: str) -> Optional[str]:
-    """Return the most relevant (last mentioned) day in the message, so
-    'Monday ko nahi aa sakti. Tuesday ko kar do.' resolves to 'Tuesday'."""
+    """Return the last mentioned whole-word day name in the message, so
+    'Monday ko nahi aa sakti. Tuesday ko kar do.' resolves to 'Tuesday'
+    while 'money', 'month', 'virtue', 'friend', 'satisfy' return None.
+    """
     lower = text.lower()
     best_day: Optional[str] = None
     best_pos = -1
     for day, aliases in DAY_PATTERNS.items():
         for alias in aliases:
-            pos = lower.rfind(alias)
-            if pos > best_pos:
-                best_pos = pos
-                best_day = day
+            pattern = _make_whole_word_pattern(alias)
+            for m in pattern.finditer(lower):
+                if m.start() > best_pos:
+                    best_pos = m.start()
+                    best_day = day
     return best_day
 
 
 def detect_time(text: str) -> Optional[str]:
-    match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?\b", text.lower())
+    match = re.search(r"(?<!\w)(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?(?!\w)", text.lower())
     if not match:
         return None
     hour = int(match.group(1))
@@ -67,24 +147,25 @@ def _rule_based_intent(
     lower = message.lower().strip()
     cleaned = re.sub(r"[.,!?।]", "", lower).strip()
 
-    # 1. Safety / medical emergency check ALWAYS runs first
-    for kw in EMERGENCY_KEYWORDS:
-        if kw in lower:
-            return {
-                "intent": "safety_emergency",
-                "requested_day": None,
-                "requested_time": None,
-                "confidence": 0.99,
-                "reason": f"Safety keyword detected: {kw}",
-            }
+    # 1. Safety / symptom / medical emergency check ALWAYS runs first (whole-word)
+    matched_kw = _matches_any(lower, EMERGENCY_KEYWORDS)
+    if matched_kw:
+        return {
+            "intent": "safety_emergency",
+            "requested_day": None,
+            "requested_time": None,
+            "confidence": 0.99,
+            "reason": f"Symptom/safety keyword detected: {matched_kw}",
+        }
 
     # 2. Already visited -> Verification Agent (never auto-complete)
     visited_phrases = [
         "already visited", "already came", "already went", "already done",
         "ho chuka", "ho gaya", "mil chuka", "mil chuki", "visit kar liya",
-        "aa chuki", "aa chuka", "doctor se mil", "checkup ho gaya", "जा चुकी", "आ चुकी", "हो गया",
+        "aa chuki", "aa chuka", "doctor se mil", "checkup ho gaya",
+        "जा चुकी", "आ चुकी", "हो गया",
     ]
-    if any(p in lower for p in visited_phrases):
+    if _matches_any(lower, visited_phrases):
         return {
             "intent": "already_visited",
             "requested_day": None,
@@ -99,7 +180,7 @@ def _rule_based_intent(
         "speak to", "baat karni", "kisi se baat", "madad", "call back", "callback",
         "doctor se baat", "person", "नर्स", "स्टाफ", "बात करनी",
     ]
-    if any(p in lower for p in human_phrases):
+    if _matches_any(lower, human_phrases):
         return {
             "intent": "human_escalation",
             "requested_day": None,
@@ -108,14 +189,15 @@ def _rule_based_intent(
             "reason": "Patient requested human staff assistance",
         }
 
-    # 4. If there is a pending confirmation action, check yes/no with word boundaries
+    # 4. If there is a pending confirmation action, check yes/no (whole-word)
     if pending_action:
         day = detect_day(lower)
-        has_negation = cleaned in NO_WORDS or bool(
-            re.search(r"\b(no|nahi|nahin|can't|cannot|cant)\b", lower)
-        ) or any(w in lower for w in ["mat karo", "rehne do", "नहीं"])
+        has_negation = (cleaned in NO_WORDS) or bool(_matches_any(lower, NO_WORDS))
         if has_negation or (day and pending_action.get("type") != "reschedule"):
-            if day or any(p in lower for p in ["reschedule", "change", "shift", "move", "badal", "aa sakti", "aa sakta", "come"]):
+            if day or _matches_any(lower, [
+                "reschedule", "change", "shift", "move", "badal",
+                "aa sakti", "aa sakta", "come",
+            ]):
                 return {
                     "intent": "reschedule_request",
                     "requested_day": day,
@@ -130,9 +212,7 @@ def _rule_based_intent(
                 "confidence": 0.9,
                 "reason": "Patient declined pending action",
             }
-        has_yes = cleaned in YES_WORDS or bool(
-            re.search(r"\b(yes|haan|han|ji|ok|okay|sure|confirm|kardo)\b", lower)
-        ) or any(w in lower for w in ["kar do", "theek hai", "thik hai", "हाँ", "हां", "कर दो"])
+        has_yes = (cleaned in YES_WORDS) or bool(_matches_any(lower, YES_WORDS))
         if has_yes:
             return {
                 "intent": "confirm_pending_action",
@@ -151,7 +231,7 @@ def _rule_based_intent(
         "cant come", "badal", "kar do", "slot", "available", "dusre din",
         "बदल", "नहीं आ सकती", "नहीं आ सकता",
     ]
-    if any(p in lower for p in reschedule_phrases) or (requested_day and "confirm" not in lower):
+    if _matches_any(lower, reschedule_phrases) or (requested_day and not _matches_any(lower, ["confirm", "confirmed"])):
         return {
             "intent": "reschedule_request",
             "requested_day": requested_day,
@@ -161,7 +241,7 @@ def _rule_based_intent(
         }
 
     # 6. Cancel request
-    if any(p in lower for p in ["cancel", "radd", "nahi aana", "रद्द"]):
+    if _matches_any(lower, ["cancel", "radd", "nahi aana", "रद्द"]):
         return {
             "intent": "cancel_request",
             "requested_day": None,
@@ -171,7 +251,7 @@ def _rule_based_intent(
         }
 
     # 7. Reminder query
-    if any(p in lower for p in ["reminder", "yaad", "kab hai", "when is", "details", "time kya"]):
+    if _matches_any(lower, ["reminder", "yaad", "kab hai", "when is", "details", "time kya"]):
         return {
             "intent": "reminder_query",
             "requested_day": None,
@@ -180,8 +260,8 @@ def _rule_based_intent(
             "reason": "Patient asked about appointment details or reminder",
         }
 
-    # 8. Simple affirmative (identity or appointment confirmation)
-    if cleaned in YES_WORDS or any(w in cleaned for w in ["haan", "yes", "ji", "confirm", "aaunga", "aaungi", "हाँ", "हां"]):
+    # 8. Simple affirmative (whole-word only)
+    if (cleaned in YES_WORDS) or bool(_matches_any(lower, YES_WORDS)):
         return {
             "intent": "confirm_identity_or_appt",
             "requested_day": None,
@@ -208,7 +288,8 @@ def run_intake_agent(
 ) -> Tuple[Dict[str, Any], str, Optional[str]]:
     """
     Returns (intent_result, engine_name, engine_notice).
-    Always enforces safety keywords deterministically before calling Gemini.
+    Always enforces whole-word symptom/emergency keywords deterministically before calling Gemini.
+    Normalizes Gemini's intent name to guarantee router match.
     """
     local_result = _rule_based_intent(message, pending_action)
     if local_result["intent"] == "safety_emergency":
@@ -223,6 +304,7 @@ def run_intake_agent(
             pending_action=pending_action,
         )
         if gemini_result and not err:
+            gemini_result["intent"] = normalize_intent(gemini_result.get("intent"))
             return gemini_result, "gemini", None
         return local_result, "local_workflow", f"Gemini fallback active: {err}"
 
@@ -231,4 +313,3 @@ def run_intake_agent(
         "local_workflow",
         "Demo workflow mode (no GEMINI_API_KEY configured in backend/.env).",
     )
-

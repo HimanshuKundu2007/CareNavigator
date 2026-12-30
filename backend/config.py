@@ -21,7 +21,7 @@ def get_gemini_model() -> str:
     return os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
 
 
-# --- Database (Supabase PostgreSQL preferred, SQLite fallback for local dev) ---
+# --- Database (Supabase PostgreSQL) ---
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     f"sqlite:///{(BASE_DIR / 'carenavigator.db').as_posix()}",
@@ -49,30 +49,9 @@ def get_webhook_secret() -> str:
     return os.getenv("TELEPHONY_WEBHOOK_SECRET", "").strip()
 
 
-# --- LiveKit Voice AI ---
-def get_livekit_url() -> str:
-    return os.getenv("LIVEKIT_URL", "").strip()
-
-
-def get_livekit_api_key() -> str:
-    return os.getenv("LIVEKIT_API_KEY", "").strip()
-
-
-def get_livekit_api_secret() -> str:
-    return os.getenv("LIVEKIT_API_SECRET", "").strip()
-
-
-def is_livekit_configured() -> bool:
-    return bool(get_livekit_url() and get_livekit_api_key() and get_livekit_api_secret())
-
-
-# --- Indian SIP / Telephony (Plivo / Exotel / LiveKit SIP) ---
+# --- Telephony (Plivo + Pipecat + Sarvam — Step 10) ---
 def get_sip_provider() -> str:
     return os.getenv("SIP_PROVIDER", "none").strip().lower()
-
-
-def get_sip_trunk_id() -> str:
-    return os.getenv("LIVEKIT_SIP_TRUNK_ID", "").strip()
 
 
 def get_indian_caller_id() -> str:
@@ -90,8 +69,6 @@ def is_telephony_configured() -> bool:
             and os.getenv("EXOTEL_SID", "").strip()
             and get_indian_caller_id()
         )
-    if provider == "livekit_sip":
-        return bool(is_livekit_configured() and get_sip_trunk_id() and get_indian_caller_id())
     return False
 
 
@@ -105,16 +82,17 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 
+# Fixed safety messages — NEVER rewritten by Gemini
 SAFETY_MESSAGE_EN = (
     "Important Notice: CareNavigator is an administrative appointment assistant and cannot provide "
-    "medical diagnosis, medication advice, or emergency care. If you are experiencing a medical emergency, "
-    "please call 112 / 108 or visit the nearest hospital emergency department immediately. "
-    "I have created a priority escalation for our nursing team to contact you."
+    "medical diagnosis, medication advice, or emergency care. If you are experiencing a medical emergency "
+    "or concerning symptoms, please call 108 (Ambulance) or 112 (Emergency) immediately, or visit the "
+    "nearest hospital emergency department. I have created a priority escalation ticket for our staff."
 )
 
 SAFETY_MESSAGE_HI = (
     "Mahatvapurna Soochna: CareNavigator sirf administrative appointment assistance ke liye hai aur "
-    "medical diagnosis ya dawai ki salah nahi de sakta. Agar aapki tabiyat gambhir hai ya emergency hai, "
-    "to kripya turant 112 / 108 ya nazdeeki hospital emergency par sampark karein. "
-    "Maine hamari nursing team ke liye priority escalation bana diya hai."
+    "medical diagnosis ya dawai ki salah nahi de sakta. Agar aapko koi lakshan (symptoms) ya emergency hai, "
+    "to kripya turant 108 (Ambulance) ya 112 (Emergency) par call karein ya nazdeeki hospital emergency "
+    "jaayein. Maine hamari staff team ke liye priority escalation ticket bana diya hai."
 )

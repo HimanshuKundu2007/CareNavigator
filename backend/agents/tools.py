@@ -1,5 +1,5 @@
 """
-Modular tools used by the central CareNavigator LangGraph agent (and LiveKit Voice Worker).
+Modular tools used by the central CareNavigator LangGraph agent.
 Every tool executes real database queries/mutations and logs an audit entry.
 Never fabricates confirmations.
 """

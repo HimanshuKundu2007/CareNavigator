@@ -27,6 +27,8 @@ class PatientOut(PatientBase):
     model_config = ConfigDict(from_attributes=True)
     id: int
     patient_code: Optional[str] = None
+    role: str = "patient"
+    opted_out: bool = False
     is_demo: bool = True
     created_at: datetime
 
@@ -39,6 +41,7 @@ class AppointmentBase(BaseModel):
     appointment_time: str
     status: Optional[str] = "Pending"
     notes: Optional[str] = None
+    request_id: Optional[str] = None
 
 
 class AppointmentCreate(AppointmentBase):
@@ -48,6 +51,7 @@ class AppointmentCreate(AppointmentBase):
 class AppointmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    request_id: Optional[str] = None
     patient_id: int
     patient_name: Optional[str] = None
     patient_language: Optional[str] = None
@@ -57,6 +61,8 @@ class AppointmentOut(BaseModel):
     appointment_time: str
     status: str
     reminder_status: str
+    proposed_slot_id: Optional[int] = None
+    rebooking_status: str = "none"
     notes: Optional[str] = None
     created_at: datetime
 
@@ -114,6 +120,9 @@ class CareTicketOut(BaseModel):
     issue: str
     assigned_staff: str
     deadline: str
+    deadline_at: Optional[datetime] = None
+    escalated_to_supervisor: bool = False
+    supervisor_escalated_at: Optional[datetime] = None
     priority: str
     status: str
     notes: Optional[str] = None

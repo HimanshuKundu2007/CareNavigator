@@ -76,7 +76,7 @@ def provider_status():
         "sip_provider": get_sip_provider(),
         "configured": is_telephony_configured(),
         "caller_id": get_indian_caller_id() or None,
-        "supported_providers": ["livekit_sip", "plivo", "exotel"],
+        "supported_providers": ["plivo", "exotel"],
         "note": (
             "Indian SIP/telephony provider is configured and ready."
             if is_telephony_configured()
@@ -103,6 +103,12 @@ def initiate_outbound_call(payload: OutboundCallRequest, db: Session = Depends(g
     patient = db.query(models.Patient).filter(models.Patient.id == payload.patient_id).first()
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
+
+    if patient.opted_out or patient.consent_status != "Granted":
+        raise HTTPException(
+            status_code=403,
+            detail="Blocked: calls are strictly restricted to consented, non-opted-out patients.",
+        )
 
     if not payload.consent_confirmed:
         raise HTTPException(

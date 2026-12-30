@@ -2,43 +2,24 @@ from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 import models
 from services.audit_service import log_audit
+from services.scheduler_service import compute_deadline_at
 
 
 def normalize_day(day_text: str) -> str:
     text = day_text.strip().lower()
     mapping = {
-        "monday": "Monday",
-        "mon": "Monday",
-        "somwar": "Monday",
-        "सोमवार": "Monday",
-        "tuesday": "Tuesday",
-        "tue": "Tuesday",
-        "tues": "Tuesday",
-        "mangalwar": "Tuesday",
-        "मंगलवार": "Tuesday",
-        "wednesday": "Wednesday",
-        "wed": "Wednesday",
-        "budhwar": "Wednesday",
-        "बुधवार": "Wednesday",
-        "thursday": "Thursday",
-        "thu": "Thursday",
-        "thur": "Thursday",
-        "guruwar": "Thursday",
-        "गुरुवार": "Thursday",
-        "friday": "Friday",
-        "fri": "Friday",
-        "shukrawar": "Friday",
-        "शुक्रवार": "Friday",
-        "saturday": "Saturday",
-        "sat": "Saturday",
-        "shaniwar": "Saturday",
-        "शनिवार": "Saturday",
+        "monday": "Monday", "mon": "Monday", "somwar": "Monday", "सोमवार": "Monday",
+        "tuesday": "Tuesday", "tue": "Tuesday", "tues": "Tuesday", "mangalwar": "Tuesday", "मंगलवार": "Tuesday",
+        "wednesday": "Wednesday", "wed": "Wednesday", "budhwar": "Wednesday", "बुधवार": "Wednesday",
+        "thursday": "Thursday", "thu": "Thursday", "thur": "Thursday", "guruwar": "Thursday", "गुरुवार": "Thursday",
+        "friday": "Friday", "fri": "Friday", "shukrawar": "Friday", "शुक्रवार": "Friday",
+        "saturday": "Saturday", "sat": "Saturday", "shaniwar": "Saturday", "शनिवार": "Saturday",
+        "sunday": "Sunday", "sun": "Sunday", "raviwar": "Sunday", "रविवार": "Sunday",
     }
     return mapping.get(text, day_text.strip())
 
 
 def _time_sort_key(time_str: str) -> tuple[int, int]:
-    """Sort '11:00 AM' before '03:30 PM' chronologically."""
     parts = time_str.strip().upper().split()
     hm = parts[0].split(":") if parts else ["0", "0"]
     hour = int(hm[0]) if hm[0].isdigit() else 0
@@ -114,7 +95,14 @@ def create_appointment(
     appointment_time: str,
     status: str = "Pending",
     notes: Optional[str] = None,
+    request_id: Optional[str] = None,
 ) -> Tuple[Optional[models.Appointment], Optional[str]]:
+    # Step 2: Idempotent booking via unique request_id
+    if request_id:
+        existing_req = db.query(models.Appointment).filter(models.Appointment.request_id == request_id.strip()).first()
+        if existing_req:
+            return existing_req, None
+
     norm_date = normalize_day(appointment_date)
     norm_time = appointment_time.strip()
 
@@ -152,6 +140,7 @@ def create_appointment(
         slot.is_available = False
 
     appt = models.Appointment(
+        request_id=request_id.strip() if request_id else None,
         patient_id=patient_id,
         doctor_name=doctor_name,
         department=department,
@@ -168,7 +157,7 @@ def create_appointment(
     log_audit(
         db,
         action="APPOINTMENT_CREATED",
-        description=f"Created appointment #{appt.id} for {patient.full_name} ({department}, {doctor_name}) on {norm_date} at {norm_time}.",
+        description=f"Created appointment #{appt.id} (req_id={appt.request_id or 'none'}) for {patient.full_name} ({department}, {doctor_name}) on {norm_date} at {norm_time}.",
         patient_id=patient_id,
     )
     return appt, None
@@ -209,7 +198,6 @@ def reschedule_appointment(
         return None, "Requested slot does not exist in the schedule."
 
     if not new_slot.is_available:
-        # Check if it's literally the same appointment already moved there (idempotent duplicate protection)
         if (
             appt.appointment_date.lower() == new_slot.appointment_date.lower()
             and appt.appointment_time.lower() == new_slot.appointment_time.lower()
@@ -232,7 +220,6 @@ def reschedule_appointment(
     old_time = appt.appointment_time
     old_doctor = appt.doctor_name
 
-    # Release old slot
     old_slot = (
         db.query(models.AppointmentSlot)
         .filter(
@@ -246,13 +233,14 @@ def reschedule_appointment(
     if old_slot:
         old_slot.is_available = True
 
-    # Reserve new slot and update appointment atomically
     new_slot.is_available = False
     appt.appointment_date = new_slot.appointment_date
     appt.appointment_time = new_slot.appointment_time
     appt.doctor_name = new_slot.doctor_name
     appt.status = "Rescheduled"
     appt.reminder_status = "Prepared"
+    appt.proposed_slot_id = None
+    appt.rebooking_status = "confirmed"
     note_suffix = f"Rescheduled from {old_date} {old_time} to {new_slot.appointment_date} {new_slot.appointment_time}."
     if reason:
         note_suffix += f" Reason: {reason}"
@@ -260,7 +248,6 @@ def reschedule_appointment(
 
     db.commit()
 
-    # Verify DB update succeeded
     db.expire_all()
     verified = db.query(models.Appointment).filter(models.Appointment.id == appointment_id).first()
     verified_slot = db.query(models.AppointmentSlot).filter(models.AppointmentSlot.id == new_slot.id).first()
@@ -298,8 +285,9 @@ def create_care_ticket_dedup(
     priority: str = "Medium",
     notes: Optional[str] = None,
     dedup_key: Optional[str] = None,
+    deadline_at=None,
 ) -> Tuple[models.CareTicket, bool]:
-    """Create a care ticket unless an open/in-progress duplicate exists. Returns (ticket, created)."""
+    """Create a care ticket with a REAL deadline_at timestamp (Step 6)."""
     if dedup_key:
         existing = (
             db.query(models.CareTicket)
@@ -313,12 +301,14 @@ def create_care_ticket_dedup(
         if existing:
             return existing, False
 
+    real_deadline = deadline_at or compute_deadline_at(priority)
     ticket = models.CareTicket(
         patient_id=patient_id,
         ticket_type=ticket_type,
         issue=issue,
         assigned_staff=assigned_staff,
         deadline=deadline,
+        deadline_at=real_deadline,
         priority=priority,
         status="Open",
         notes=notes,
@@ -331,7 +321,7 @@ def create_care_ticket_dedup(
     log_audit(
         db,
         action="TICKET_CREATED",
-        description=f"Created {ticket_type} ticket #{ticket.id} (Priority: {priority}, Assigned: {assigned_staff}): {issue}",
+        description=f"Created {ticket_type} ticket #{ticket.id} (Priority: {priority}, Deadline: {real_deadline.isoformat()}, Assigned: {assigned_staff}): {issue}",
         patient_id=patient_id,
     )
     return ticket, True
@@ -344,6 +334,10 @@ def cancel_doctor_session(
     appointment_date: str,
     reason: str = "Doctor session cancelled by hospital administration",
 ) -> dict:
+    """Step 7: Identify affected appointments, propose distinct open replacement slots
+    per patient, set rebooking_status='awaiting_patient_confirmation', and NEVER
+    automatically move any patient before their individual confirmation.
+    """
     norm_date = normalize_day(appointment_date)
     affected_appts = (
         db.query(models.Appointment)
@@ -353,6 +347,7 @@ def cancel_doctor_session(
             models.Appointment.appointment_date.ilike(norm_date),
             models.Appointment.status.notin_(["Cancelled", "Completed"]),
         )
+        .order_by(models.Appointment.id.asc())
         .all()
     )
 
@@ -367,11 +362,41 @@ def cancel_doctor_session(
     )
     for slot in slots:
         slot.is_available = False
+    db.flush()
+
+    candidate_slots = [
+        s for s in get_available_slots(db, department=department)
+        if s.appointment_date.lower() != norm_date.lower()
+    ]
+    used_proposed_ids: set[int] = set()
+    proposed_items = []
 
     created_tickets = 0
     for appt in affected_appts:
         appt.status = "Reschedule Requested"
-        appt.notes = f"{appt.notes} | Session cancelled: {reason}".strip(" |") if appt.notes else f"Session cancelled: {reason}"
+        appt.rebooking_status = "awaiting_patient_confirmation"
+
+        proposed = next((s for s in candidate_slots if s.id not in used_proposed_ids), None)
+        if proposed:
+            used_proposed_ids.add(proposed.id)
+            appt.proposed_slot_id = proposed.id
+            proposed_desc = f"Proposed replacement: {proposed.appointment_date} {proposed.appointment_time} (awaiting patient confirmation)."
+        else:
+            appt.proposed_slot_id = None
+            proposed_desc = "No open replacement slot available yet — nurse follow-up required."
+
+        appt.notes = (
+            f"{appt.notes} | Session cancelled: {reason}. {proposed_desc}".strip(" |")
+            if appt.notes
+            else f"Session cancelled: {reason}. {proposed_desc}"
+        )
+        proposed_items.append({
+            "appointment_id": appt.id,
+            "patient_id": appt.patient_id,
+            "proposed_slot_id": appt.proposed_slot_id,
+            "rebooking_status": appt.rebooking_status,
+        })
+
         dedup_key = f"cancelled-session-{appt.id}-{norm_date.lower()}"
         _, created = create_care_ticket_dedup(
             db,
@@ -379,7 +404,7 @@ def cancel_doctor_session(
             ticket_type="Cancelled Session",
             issue=(
                 f"Session cancelled for {doctor_name} ({department}) on {norm_date} at {appt.appointment_time}. "
-                f"Reason: {reason}. Follow-up rescheduling required."
+                f"Reason: {reason}. {proposed_desc}"
             ),
             assigned_staff="Nurse Anita (Scheduling)",
             deadline="Today, 4:00 PM",
@@ -395,7 +420,8 @@ def cancel_doctor_session(
         action="SESSION_CANCELLED",
         description=(
             f"Cancelled session for {doctor_name} ({department}) on {norm_date}. "
-            f"Affected appointments: {len(affected_appts)}, follow-up tickets created: {created_tickets}."
+            f"Affected appointments: {len(affected_appts)}, tickets created: {created_tickets}. "
+            f"All patients await individual confirmation before rebooking."
         ),
         patient_id=affected_appts[0].patient_id if affected_appts else None,
     )
@@ -406,5 +432,41 @@ def cancel_doctor_session(
         "affected_appointments": len(affected_appts),
         "tickets_created": created_tickets,
         "slots_blocked": len(slots),
+        "proposals": proposed_items,
     }
 
+
+def confirm_rebook_appointment(
+    db: Session,
+    appointment_id: int,
+    confirmed: bool = False,
+) -> Tuple[Optional[models.Appointment], Optional[str]]:
+    """Per-patient confirmation for cancelled-session rebooking (Step 7)."""
+    appt = db.query(models.Appointment).filter(models.Appointment.id == appointment_id).first()
+    if not appt:
+        return None, "Appointment not found."
+    if appt.rebooking_status != "awaiting_patient_confirmation":
+        return None, f"Appointment is not awaiting rebooking confirmation (status: {appt.rebooking_status})."
+    if not confirmed:
+        appt.rebooking_status = "declined"
+        appt.proposed_slot_id = None
+        db.commit()
+        db.refresh(appt)
+        log_audit(
+            db,
+            action="REBOOK_DECLINED",
+            description=f"Patient declined proposed replacement slot for appointment #{appt.id}.",
+            patient_id=appt.patient_id,
+        )
+        return appt, None
+
+    if not appt.proposed_slot_id:
+        return None, "No proposed replacement slot is attached to this appointment."
+
+    return reschedule_appointment(
+        db,
+        appointment_id=appt.id,
+        new_slot_id=appt.proposed_slot_id,
+        confirmed=True,
+        reason="Patient confirmed cancelled-session rebooking",
+    )

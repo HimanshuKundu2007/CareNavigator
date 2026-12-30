@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS appointments (
 CREATE TABLE IF NOT EXISTS conversation_sessions (
     id                  BIGSERIAL PRIMARY KEY,
     patient_id          BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    channel             VARCHAR(24) NOT NULL DEFAULT 'browser_voice', -- browser_voice, livekit, chat, phone_inbound, phone_outbound
+    channel             VARCHAR(24) NOT NULL DEFAULT 'browser_voice', -- browser_voice, chat, phone_inbound, phone_outbound
     language            VARCHAR(20) NOT NULL DEFAULT 'Hindi',
     status              VARCHAR(40) NOT NULL DEFAULT 'Active',
     active_tool         VARCHAR(80),
@@ -75,12 +75,12 @@ CREATE TABLE IF NOT EXISTS conversation_sessions (
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 6. CALLS (Inbound & Outbound Indian SIP / LiveKit calls)
+-- 6. CALLS (Inbound & Outbound Indian telephony calls)
 CREATE TABLE IF NOT EXISTS calls (
     id                BIGSERIAL PRIMARY KEY,
     patient_id        BIGINT REFERENCES users(id) ON DELETE SET NULL,
     direction         VARCHAR(16) NOT NULL CHECK (direction IN ('inbound', 'outbound')),
-    provider          VARCHAR(32) NOT NULL DEFAULT 'none', -- livekit_sip, plivo, exotel, browser
+    provider          VARCHAR(32) NOT NULL DEFAULT 'none', -- plivo, exotel, browser
     provider_call_id  VARCHAR(128) UNIQUE,
     from_number       VARCHAR(32),
     to_number         VARCHAR(32) NOT NULL,
@@ -175,3 +175,43 @@ ALTER TABLE escalations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_consents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_actions ENABLE ROW LEVEL SECURITY;
 
+
+-- =====================================================================
+-- v3.0 Safe Incremental Migration (Steps 2, 3, 4, 5, 6, 7)
+-- =====================================================================
+ALTER TABLE users ADD COLUMN IF NOT EXISTS opted_out BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_hash VARCHAR(256);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(256);
+
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS request_id VARCHAR(80) UNIQUE;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS proposed_slot_id INTEGER;
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS rebooking_status VARCHAR(40) NOT NULL DEFAULT 'none';
+
+ALTER TABLE escalations ADD COLUMN IF NOT EXISTS deadline_at TIMESTAMPTZ;
+ALTER TABLE escalations ADD COLUMN IF NOT EXISTS escalated_to_supervisor BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE escalations ADD COLUMN IF NOT EXISTS supervisor_escalated_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS agent_traces (
+    id             BIGSERIAL PRIMARY KEY,
+    session_id     BIGINT REFERENCES conversation_sessions(id) ON DELETE SET NULL,
+    patient_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    node_name      VARCHAR(60) NOT NULL,
+    intent         VARCHAR(60),
+    input_summary  TEXT,
+    output_summary TEXT,
+    status         VARCHAR(32) NOT NULL DEFAULT 'ok',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS approved_instructions (
+    id           BIGSERIAL PRIMARY KEY,
+    topic        VARCHAR(120) UNIQUE NOT NULL,
+    department   VARCHAR(120) NOT NULL,
+    service_name VARCHAR(160) NOT NULL,
+    content_en   TEXT NOT NULL,
+    content_hi   TEXT NOT NULL,
+    source       VARCHAR(200) NOT NULL,
+    review_date  VARCHAR(32) NOT NULL,
+    is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
