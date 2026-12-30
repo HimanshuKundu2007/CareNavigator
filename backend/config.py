@@ -5,11 +5,18 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
 
-load_dotenv(ENV_PATH)
+if os.getenv("CARENAV_DISABLE_DOTENV", "").strip() != "1":
+    load_dotenv(ENV_PATH)
 
 
 def reload_env() -> None:
+    if os.getenv("CARENAV_DISABLE_DOTENV", "").strip() == "1":
+        return
     load_dotenv(ENV_PATH, override=True)
+
+
+def allow_postgres_demo_reset() -> bool:
+    return os.getenv("ALLOW_POSTGRES_DEMO_RESET", "").strip().lower() in ("1", "true", "yes")
 
 
 # --- AI / Gemini ---

@@ -68,7 +68,7 @@ export const Settings: React.FC<SettingsProps> = ({ onDataChanged, onNotify }) =
             <Database className="w-4 h-4 text-blue-600" />
             Supabase & APScheduler
           </div>
-          <p className="text-xs text-[#1e3a5f]">Database: {settings?.database || 'SQLite (Local Dev)'}</p>
+          <p className="text-xs text-[#1e3a5f]">Database: {settings?.database || 'Detecting...'}</p>
           <p className="text-xs text-slate-500">
             Supabase Env: {settings?.supabase_configured ? 'Configured' : 'Awaiting SUPABASE_URL / ANON_KEY'}
           </p>

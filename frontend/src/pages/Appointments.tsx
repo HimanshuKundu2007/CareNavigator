@@ -21,6 +21,7 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [slots, setSlots] = useState<AppointmentSlot[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
+  const [dbLabel, setDbLabel] = useState<string>('the database');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -47,14 +48,16 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
   const load = async (status = statusFilter) => {
     setLoading(true);
     try {
-      const [apptsRes, slotsRes, ptsRes] = await Promise.all([
+      const [apptsRes, slotsRes, ptsRes, settingsRes] = await Promise.all([
         api.getAppointments(status || undefined),
         api.getSlots({ available_only: true }),
         api.getPatients(),
+        api.getSettings(),
       ]);
       setAppointments(apptsRes);
       setSlots(slotsRes);
       setPatients(ptsRes);
+      setDbLabel(settingsRes.database);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load appointments', 'error');
     } finally {
@@ -427,7 +430,7 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
                 onChange={(e) => setConfirmCheck(e.target.checked)}
                 className="mt-0.5 rounded border-blue-300"
               />
-              I confirm that the patient has approved this reschedule. Release the old slot and reserve the new slot in SQLite.
+              I confirm that the patient has approved this reschedule. Release the old slot and reserve the new slot in {dbLabel}.
             </label>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setRescheduleTarget(null)} className="px-4 py-2 rounded-xl border border-blue-200 text-sm">

@@ -31,6 +31,7 @@ const CHART_COLORS: Record<string, string> = {
 
 export const Overview: React.FC<OverviewProps> = ({ onNavigate, refreshTick }) => {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [dbLabel, setDbLabel] = useState<string>('database');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,8 +39,9 @@ export const Overview: React.FC<OverviewProps> = ({ onNavigate, refreshTick }) =
     setLoading(true);
     setError(null);
     try {
-      const res = await api.getDashboard();
+      const [res, settings] = await Promise.all([api.getDashboard(), api.getSettings()]);
       setData(res);
+      setDbLabel(settings.database);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dashboard');
     } finally {
@@ -90,7 +92,7 @@ export const Overview: React.FC<OverviewProps> = ({ onNavigate, refreshTick }) =
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-[#0f2942]">Overview Dashboard</h2>
-          <p className="text-sm text-slate-600">Live hospital follow-up metrics from SQLite database</p>
+          <p className="text-sm text-slate-600">Live hospital follow-up metrics from {dbLabel}</p>
         </div>
         <div className="flex items-center gap-2.5">
           <button

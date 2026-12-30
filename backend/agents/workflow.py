@@ -263,7 +263,7 @@ def process_message(
         reply, new_pending, suggested = handle_check_availability(
             db, patient, requested_day, requested_time, language
         )
-        action_taken = f"Checked live SQLite slots for {requested_day or 'upcoming days'}"
+        action_taken = f"Checked live database slots for {requested_day or 'upcoming days'}"
 
     elif intent == "cancel_request":
         active_agent = "Appointment Agent"
