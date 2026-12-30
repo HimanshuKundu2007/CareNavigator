@@ -118,6 +118,38 @@ export const Overview: React.FC<OverviewProps> = ({ onNavigate, refreshTick }) =
         </div>
       </div>
 
+      {/* Real-Data Operational Impact Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          {
+            label: 'Confirmation Rate',
+            value: `${data.metrics.total_appointments > 0 ? Math.round((data.metrics.confirmed_appointments / data.metrics.total_appointments) * 100) : 0}%`,
+            sub: `${data.metrics.confirmed_appointments} of ${data.metrics.total_appointments} appointments`,
+          },
+          {
+            label: 'Reschedules Tracked',
+            value: String(data.metrics.rescheduling_requests),
+            sub: 'Live database count',
+          },
+          {
+            label: 'Reminders Pending',
+            value: String(data.metrics.pending_reminders ?? 0),
+            sub: 'Managed by APScheduler',
+          },
+          {
+            label: 'Escalations Open',
+            value: String(data.metrics.open_care_tickets),
+            sub: 'Never auto-closed',
+          },
+        ].map((kpi) => (
+          <div key={kpi.label} className="px-4 py-3.5 rounded-2xl bg-white border border-blue-100 shadow-xs">
+            <p className="text-[11px] font-semibold text-blue-700 uppercase tracking-wide">{kpi.label}</p>
+            <p className="text-xl font-bold text-[#0f2942] mt-0.5">{kpi.value}</p>
+            <p className="text-[11px] text-slate-500">{kpi.sub}</p>
+          </div>
+        ))}
+      </div>
+
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {statCards.map((card) => {

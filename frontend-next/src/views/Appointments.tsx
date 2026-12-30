@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarPlus,
   Check,
+  Download,
   RefreshCw,
   XCircle,
 } from 'lucide-react';
@@ -187,6 +188,27 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={() => {
+              const header = ['ID', 'Patient', 'Department', 'Doctor', 'Day', 'Time', 'Status', 'Reminder', 'Rebooking Status'];
+              const rows = appointments.map((a) => [
+                a.id, a.patient_name || '', a.department, a.doctor_name, a.appointment_date, a.appointment_time, a.status, a.reminder_status, a.rebooking_status || 'none',
+              ]);
+              const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'carenavigator-appointments.csv';
+              link.click();
+              URL.revokeObjectURL(url);
+              onNotify('Exported appointments to CSV.');
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-[#1e3a5f] text-sm font-medium hover:bg-[#eef5ff] transition"
+          >
+            <Download className="w-4 h-4 text-blue-600" />
+            Export CSV
+          </button>
+          <button
             onClick={() => setCancelSessionOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium hover:bg-amber-100 transition"
           >
@@ -359,21 +381,41 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
         </div>
       </div>
 
-      {/* Open Available Slots Grid */}
+      {/* Visual Weekly Slot Calendar Grid */}
       <div className="bg-white rounded-2xl border border-blue-100 p-5 shadow-xs">
-        <h3 className="font-semibold text-[#0f2942] mb-3">
-          Currently Available Doctor Slots ({slots.length})
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {slots.map((s) => (
-            <div key={s.id} className="p-3.5 rounded-xl bg-[#eef5ff] border border-blue-100">
-              <p className="text-sm font-semibold text-[#0f2942]">
-                {s.appointment_date}, {s.appointment_time}
-              </p>
-              <p className="text-xs text-[#1e3a5f] mt-0.5">{s.department}</p>
-              <p className="text-xs text-blue-700 mt-1">{s.doctor_name}</p>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 className="font-semibold text-[#0f2942]">
+            Weekly Open Slot Calendar ({slots.length} available)
+          </h3>
+          <span className="text-[11px] font-medium text-blue-700 bg-[#eef5ff] border border-blue-100 px-2.5 py-0.5 rounded-full">
+            Live availability from database
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day) => {
+            const daySlots = slots.filter((s) => s.appointment_date.toLowerCase() === day.toLowerCase());
+            return (
+              <div key={day} className="rounded-xl border border-blue-100 bg-[#f8fbff] overflow-hidden flex flex-col">
+                <div className="px-3 py-2 bg-[#eef5ff] border-b border-blue-100 flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#0f2942]">{day.slice(0, 3)}</span>
+                  <span className="text-[10px] font-semibold text-blue-700">{daySlots.length} open</span>
+                </div>
+                <div className="p-2.5 space-y-2 flex-1">
+                  {daySlots.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 text-center py-3">No open slots</p>
+                  ) : (
+                    daySlots.map((s) => (
+                      <div key={s.id} className="p-2 rounded-lg bg-white border border-blue-100 shadow-2xs">
+                        <p className="text-xs font-bold text-blue-700">{s.appointment_time}</p>
+                        <p className="text-[11px] font-medium text-[#0f2942] truncate">{s.department}</p>
+                        <p className="text-[10px] text-slate-500 truncate">{s.doctor_name}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

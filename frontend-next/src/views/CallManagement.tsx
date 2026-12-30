@@ -34,12 +34,13 @@ export const CallManagement: React.FC<CallManagementProps> = ({ onDataChanged, o
         api.getCalls(dirFilter === 'all' ? undefined : dirFilter),
         api.getPatients(),
       ]);
+      const realPatients = pRes.filter((p) => !p.role || p.role === 'patient');
       setStatus(sRes);
       setCalls(cRes);
-      setPatients(pRes);
-      if (pRes.length > 0 && !patientId) {
-        setPatientId(pRes[0].id);
-        setToNumber(pRes[0].phone.replace(/-/g, ''));
+      setPatients(realPatients);
+      if (realPatients.length > 0 && !patientId) {
+        setPatientId(realPatients[0].id);
+        setToNumber(realPatients[0].phone.replace(/-/g, ''));
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load calls', 'error');
@@ -75,6 +76,22 @@ export const CallManagement: React.FC<CallManagementProps> = ({ onDataChanged, o
     } finally {
       setCalling(false);
     }
+  };
+
+  const exportCallsCsv = () => {
+    const header = ['ID', 'Patient', 'Direction', 'Provider', 'To', 'Language', 'Status', 'Duration(s)', 'Consent', 'Started At'];
+    const rows = calls.map((c) => [
+      c.id, c.patient_name, c.direction, c.provider, c.to_number, c.language, c.status, c.duration_seconds, c.consent_obtained, c.started_at,
+    ]);
+    const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'carenavigator-calls.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify('Exported call history to CSV.');
   };
 
   const incomingCount = calls.filter((c) => c.direction === 'inbound').length;
@@ -207,7 +224,7 @@ export const CallManagement: React.FC<CallManagementProps> = ({ onDataChanged, o
         <div className="lg:col-span-2 bg-white rounded-2xl border border-blue-100 p-5 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-[#0f2942] text-sm">Call History</h3>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(['all', 'inbound', 'outbound'] as const).map((d) => (
                 <button
                   key={d}
@@ -221,6 +238,14 @@ export const CallManagement: React.FC<CallManagementProps> = ({ onDataChanged, o
                   {d}
                 </button>
               ))}
+              {calls.length > 0 && (
+                <button
+                  onClick={exportCallsCsv}
+                  className="px-3 py-1 rounded-full text-xs font-semibold bg-[#eef5ff] text-blue-700 border border-blue-200 hover:bg-blue-100"
+                >
+                  Export CSV
+                </button>
+              )}
             </div>
           </div>
 
