@@ -73,13 +73,22 @@ Return JSON with these exact keys:
         return None, f"Gemini API error: {exc}"
 
 
+VOICE_REPLY_SYSTEM_INSTRUCTION = """You are CareNavigator, a polite, empathetic administrative healthcare appointment follow-up assistant.
+Rules:
+1. Return ONLY plain spoken text (1-2 short sentences). NEVER return JSON, markdown code fences, braces, or metadata keys.
+2. NEVER provide medical diagnosis, prescribe medication, or recommend treatments.
+3. Preserve exact dates, times, doctor names, and statuses from the verified facts.
+4. If language is Hindi, reply in natural Romanized Hinglish easy for speech synthesis. If English, reply in clear polite English.
+"""
+
+
 def polish_reply_with_gemini(
     base_reply: str,
     patient_name: str,
     language: str,
     context: str,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Optionally polish an already-verified backend reply for natural voice output."""
+    """Optionally polish an already-verified backend reply for natural plain-text voice output."""
     api_key = get_gemini_api_key()
     if not api_key:
         return None, None
@@ -94,20 +103,30 @@ def polish_reply_with_gemini(
         prompt = (
             f"Rewrite this verified hospital administrative response so it sounds natural, warm, and concise when spoken aloud.\n"
             f"Patient: {patient_name}\n"
-            f"Language: {language} (if Hindi, use natural Romanized Hinglish easy for speech synthesis; if English, use polite clear English).\n"
+            f"Language: {language}\n"
             f"Context: {context}\n"
             f"Verified facts you MUST preserve exactly (do not invent or alter dates, times, or statuses): {base_reply}\n"
-            f"Return only the spoken reply text, 1-2 short sentences."
+            f"Return ONLY the plain spoken reply text (no JSON, no code blocks, no quotes)."
         )
         response = client.models.generate_content(
             model=model_name,
             contents=prompt,
             config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
+                system_instruction=VOICE_REPLY_SYSTEM_INSTRUCTION,
                 temperature=0.3,
             ),
         )
-        text = (response.text or "").strip().strip('"')
+        text = (response.text or "").strip()
+        # Defensive cleanup: strip accidental markdown fences or JSON wrappers
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, dict):
+                    text = str(parsed.get("response") or parsed.get("reply") or parsed.get("text") or base_reply).strip()
+            except Exception:
+                text = base_reply
+        text = text.strip('"').strip()
         return (text or base_reply), None
     except Exception as exc:
         return None, f"Gemini API error: {exc}"

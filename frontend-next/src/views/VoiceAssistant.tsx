@@ -379,7 +379,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onDataChanged, o
             <div>
               <h3 className="text-sm font-semibold text-[#0f2942]">Live Conversation Transcript</h3>
               <p className="text-[11px] text-slate-500">
-                {conversationId ? `Session #${conversationId} • Saved to SQLite` : 'Press Start Conversation to begin'}
+                {conversationId ? `Session #${conversationId} • Saved to database` : 'Press Start Conversation to begin'}
               </p>
             </div>
             {conversationId && <StatusBadge value="Active" />}

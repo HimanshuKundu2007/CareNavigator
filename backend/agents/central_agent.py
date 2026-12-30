@@ -90,8 +90,15 @@ def _now_hm() -> str:
 
 
 def _load_messages(conv: models.Conversation) -> List[Dict[str, Any]]:
+    raw = conv.messages_json
+    if isinstance(raw, list):
+        return list(raw)
+    if not raw:
+        return []
     try:
-        data = json.loads(conv.messages_json or "[]")
+        data = json.loads(raw)
+        if isinstance(data, str):
+            data = json.loads(data)
         return data if isinstance(data, list) else []
     except Exception:
         return []
@@ -105,10 +112,16 @@ def _save_messages(conv: models.Conversation, messages: List[Dict[str, Any]]) ->
 
 
 def _load_pending(conv: models.Conversation) -> Optional[Dict[str, Any]]:
-    if not conv.pending_action_json:
+    raw = conv.pending_action_json
+    if isinstance(raw, dict):
+        return dict(raw)
+    if not raw:
         return None
     try:
-        return json.loads(conv.pending_action_json)
+        data = json.loads(raw)
+        if isinstance(data, str):
+            data = json.loads(data)
+        return data if isinstance(data, dict) else None
     except Exception:
         return None
 

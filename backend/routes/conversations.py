@@ -12,12 +12,21 @@ router = APIRouter(prefix="/api/conversations", tags=["Conversation History"])
 def _serialize_conv(c: models.Conversation, patient_map: dict[int, models.Patient]) -> ConversationOut:
     p = patient_map.get(c.patient_id)
     try:
-        raw_msgs = json.loads(c.messages_json or "[]")
-        messages = [ConversationMessage(**m) for m in raw_msgs]
+        raw_msgs = c.messages_json
+        if isinstance(raw_msgs, str):
+            raw_msgs = json.loads(raw_msgs or "[]")
+        if isinstance(raw_msgs, str):
+            raw_msgs = json.loads(raw_msgs)
+        messages = [ConversationMessage(**m) for m in (raw_msgs if isinstance(raw_msgs, list) else [])]
     except Exception:
         messages = []
     try:
-        pending = json.loads(c.pending_action_json) if c.pending_action_json else None
+        raw_pending = c.pending_action_json
+        if isinstance(raw_pending, str):
+            raw_pending = json.loads(raw_pending)
+        if isinstance(raw_pending, str):
+            raw_pending = json.loads(raw_pending)
+        pending = raw_pending if isinstance(raw_pending, dict) else None
     except Exception:
         pending = None
     return ConversationOut(
