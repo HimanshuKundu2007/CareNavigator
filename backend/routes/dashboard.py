@@ -8,7 +8,7 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
 @router.get("")
 def get_dashboard_overview(db: Session = Depends(get_db)):
-    total_patients = db.query(models.Patient).count()
+    total_patients = db.query(models.Patient).filter(models.Patient.role == "patient").count()
     appointments = db.query(models.Appointment).all()
     tickets = db.query(models.CareTicket).all()
     calls = db.query(models.Call).all()

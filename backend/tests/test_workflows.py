@@ -82,9 +82,22 @@ def client_and_admin(tmp_path, monkeypatch):
         test_engine.dispose()
 
 
-def _get_patil(client: TestClient):
-    patients = client.get("/api/patients").json()
+def _get_patil(client: TestClient, headers: dict):
+    patients = client.get("/api/patients", headers=headers).json()
     return next(p for p in patients if p["full_name"] == "Mrs. Patil")
+
+
+def _start_and_unlock(client: TestClient, patient_id: int, language: str = "Hindi"):
+    start = client.post("/api/assistant/start", json={"patient_id": patient_id, "language": language}).json()
+    assert start["pending_action"]["type"] == "pin_verification"
+    pin = client.post("/api/assistant/message", json={
+        "conversation_id": start["conversation_id"],
+        "patient_id": patient_id,
+        "message": "1234",
+        "language": language,
+    }).json()
+    assert pin["intent"] == "pin_verified"
+    return pin
 
 
 def test_reset_demo_security_and_postgres_refusal(client_and_admin, monkeypatch):
@@ -139,9 +152,9 @@ def test_reset_demo_security_and_postgres_refusal(client_and_admin, monkeypatch)
 
 
 def test_1_ai_appointment_rescheduling_hindi(client_and_admin):
-    client, _, _ = client_and_admin
-    patil = _get_patil(client)
-    start = client.post("/api/assistant/start", json={"patient_id": patil["id"], "language": "Hindi"}).json()
+    client, admin_headers, _ = client_and_admin
+    patil = _get_patil(client, admin_headers)
+    start = _start_and_unlock(client, patil["id"], language="Hindi")
     conv_id = start["conversation_id"]
     assert "Mrs. Patil" in start["reply"]
 
@@ -180,9 +193,9 @@ def test_1_ai_appointment_rescheduling_hindi(client_and_admin):
 
 
 def test_2_visit_verification_exact_node_name(client_and_admin):
-    client, _, _ = client_and_admin
-    patil = _get_patil(client)
-    start = client.post("/api/assistant/start", json={"patient_id": patil["id"], "language": "English"}).json()
+    client, admin_headers, _ = client_and_admin
+    patil = _get_patil(client, admin_headers)
+    start = _start_and_unlock(client, patil["id"], language="English")
     r = client.post("/api/assistant/message", json={
         "conversation_id": start["conversation_id"],
         "patient_id": patil["id"],
@@ -202,9 +215,9 @@ def test_2_visit_verification_exact_node_name(client_and_admin):
 
 
 def test_3_human_escalation_exact_node_name(client_and_admin):
-    client, _, _ = client_and_admin
-    patil = _get_patil(client)
-    start = client.post("/api/assistant/start", json={"patient_id": patil["id"], "language": "English"}).json()
+    client, admin_headers, _ = client_and_admin
+    patil = _get_patil(client, admin_headers)
+    start = _start_and_unlock(client, patil["id"], language="English")
     r = client.post("/api/assistant/message", json={
         "conversation_id": start["conversation_id"],
         "patient_id": patil["id"],
@@ -233,8 +246,8 @@ def test_4_cancelled_doctor_session(client_and_admin):
 
 
 def test_5_duplicate_prevention_and_safety_alert(client_and_admin):
-    client, _, _ = client_and_admin
-    patil = _get_patil(client)
+    client, admin_headers, _ = client_and_admin
+    patil = _get_patil(client, admin_headers)
     dup_appt = client.post("/api/appointments", json={
         "patient_id": patil["id"],
         "doctor_name": "Dr. Mehta",
@@ -245,7 +258,7 @@ def test_5_duplicate_prevention_and_safety_alert(client_and_admin):
     assert dup_appt.status_code == 400
     assert "duplicate" in dup_appt.json()["detail"].lower()
 
-    start = client.post("/api/assistant/start", json={"patient_id": patil["id"], "language": "English"}).json()
+    start = _start_and_unlock(client, patil["id"], language="English")
     first = client.post("/api/assistant/message", json={
         "conversation_id": start["conversation_id"],
         "patient_id": patil["id"],

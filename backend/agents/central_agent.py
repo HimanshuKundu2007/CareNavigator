@@ -33,6 +33,8 @@ from services.appointment_service import (
     get_primary_upcoming_appointment,
 )
 from services.audit_service import log_audit
+import re
+from services.auth_service import verify_secret
 from services.gemini_service import is_gemini_configured, polish_reply_with_gemini
 from services.trace_service import record_trace
 from agents.intake_agent import run_intake_agent, _matches_any
@@ -144,45 +146,52 @@ def start_central_agent(db: Session, patient_id: int, language: str = "Hindi") -
     if not patient:
         raise ValueError("Patient not found")
 
+    # Server-side Clinic PIN gate: never reveal patient name or appointment details before PIN verification
     if language.lower() == "hindi":
-        greeting = f"Namaste! Main CareNavigator se bol raha hoon. Kya main {patient.full_name} se baat kar raha hoon?"
-        suggestions = ["Haan", "Monday ko nahi aa sakti. Tuesday ko kar do.", "OPD timing batao", "Staff se baat karni hai"]
+        greeting = (
+            "Namaste! CareNavigator se aapka swagat hai. "
+            "Kripya apni suraksha ke liye apna 4-digit Clinic PIN batayein."
+        )
+        suggestions = ["1234", "Staff se baat karni hai"]
     else:
-        greeting = f"Hello! I am calling from CareNavigator. Am I speaking with {patient.full_name}?"
-        suggestions = ["Yes", "I cannot come. Please reschedule to Tuesday.", "Cardiology OPD info", "Talk to a nurse"]
+        greeting = (
+            "Hello! Welcome to CareNavigator. "
+            "For your privacy, please share your 4-digit Clinic PIN before I access any appointment details."
+        )
+        suggestions = ["1234", "Talk to a nurse"]
 
     conv = models.Conversation(
         patient_id=patient.id,
         language=language,
         status="Active",
-        active_agent="intake",
+        active_agent="permission_check",
     )
     messages = [{
         "role": "assistant",
         "text": greeting,
-        "agent": "intake",
+        "agent": "permission_check",
         "timestamp": _now_hm(),
-        "intent": "greeting",
-        "action_taken": "Conversation started",
+        "intent": "pin_verification",
+        "action_taken": "Clinic PIN required before sharing/changing patient info",
     }]
     _save_messages(conv, messages)
-    _save_pending(conv, {"type": "identity_check"})
+    _save_pending(conv, {"type": "pin_verification"})
     db.add(conv)
     db.commit()
     db.refresh(conv)
 
     record_trace(
         db,
-        node_name="intake",
+        node_name="permission_check",
         patient_id=patient.id,
         session_id=conv.id,
-        intent="greeting",
-        output_summary=f"Started session #{conv.id}",
+        intent="pin_verification",
+        output_summary=f"Started session #{conv.id} awaiting Clinic PIN",
     )
     log_audit(
         db,
         action="CONVERSATION_STARTED",
-        description=f"Started AI Assistant session #{conv.id} with {patient.full_name} ({language}).",
+        description=f"Started AI Assistant session #{conv.id} ({language}) awaiting Clinic PIN verification.",
         patient_id=patient.id,
     )
 
@@ -191,11 +200,11 @@ def start_central_agent(db: Session, patient_id: int, language: str = "Hindi") -
         conversation_id=conv.id,
         reply=greeting,
         language=language,
-        active_agent="intake",
-        intent="greeting",
+        active_agent="permission_check",
+        intent="pin_verification",
         engine=engine,
         engine_notice=None if engine == "gemini" else "Demo workflow mode (no GEMINI_API_KEY).",
-        pending_action={"type": "identity_check"},
+        pending_action={"type": "pin_verification"},
         suggested_replies=suggestions,
         messages=[ConversationMessage(**m) for m in messages],
     )
@@ -562,6 +571,153 @@ def run_central_agent(
         "agent": "Patient",
         "timestamp": _now_hm(),
     })
+
+    # Server-side Clinic PIN gate BEFORE sharing or modifying any patient information.
+    # Safety/emergency symptoms ALWAYS bypass PIN and get fixed 108/112 + Urgent ticket.
+    if pending and pending.get("type") == "pin_verification":
+        from agents.intake_agent import _rule_based_intent
+        safety_check = _rule_based_intent(message, None)
+        if safety_check["intent"] == "safety_emergency":
+            reply, ticket_created, action_taken = handle_human_escalation(
+                db, patient, message, language, is_safety_alert=True
+            )
+            conv.status = "Escalated"
+            record_trace(
+                db,
+                node_name="escalation",
+                patient_id=patient.id,
+                session_id=conv.id,
+                intent="safety_emergency",
+                output_summary=f"Emergency bypassed PIN gate: {action_taken}",
+            )
+            messages.append({
+                "role": "assistant",
+                "text": reply,
+                "agent": "escalation",
+                "timestamp": _now_hm(),
+                "intent": "safety_emergency",
+                "action_taken": action_taken,
+            })
+            conv.active_agent = "escalation"
+            _save_messages(conv, messages)
+            _save_pending(conv, {"type": "pin_verification"})
+            db.commit()
+            db.refresh(conv)
+            return AssistantResponse(
+                conversation_id=conv.id,
+                reply=reply,
+                language=language,
+                active_agent="escalation",
+                intent="safety_emergency",
+                engine="gemini" if is_gemini_configured() else "local_workflow",
+                action_taken=action_taken,
+                ticket_created=ticket_created,
+                safety_alert=True,
+                pending_action={"type": "pin_verification"},
+                suggested_replies=["Staff se baat karni hai"] if language.lower() == "hindi" else ["Talk to a nurse"],
+                messages=[ConversationMessage(**m) for m in messages],
+            )
+
+        pin_match = re.search(r"\b(\d{4,6})\b", message.strip())
+        candidate_pin = pin_match.group(1) if pin_match else message.strip()
+        if not verify_secret(candidate_pin, patient.pin_hash):
+            lang_hi = language.lower() == "hindi"
+            reply = (
+                "Clinic PIN verify nahi hua. Suraksha ke liye main koi appointment detail share ya change nahi kar sakta. Kripya sahi 4-digit Clinic PIN batayein."
+                if lang_hi
+                else "Clinic PIN verification failed. For your privacy, I cannot share or change any patient information yet. Please provide your valid 4-digit Clinic PIN."
+            )
+            record_trace(
+                db,
+                node_name="permission_check",
+                patient_id=patient.id,
+                session_id=conv.id,
+                intent="pin_verification",
+                output_summary="Invalid Clinic PIN — access denied",
+                status="denied",
+            )
+            log_audit(
+                db,
+                action="CLINIC_PIN_FAILED",
+                description=f"Voice/chat Clinic PIN failed on session #{conv.id}.",
+                patient_id=patient.id,
+            )
+            messages.append({
+                "role": "assistant",
+                "text": reply,
+                "agent": "permission_check",
+                "timestamp": _now_hm(),
+                "intent": "pin_verification",
+                "action_taken": "Access denied — valid Clinic PIN required",
+            })
+            conv.active_agent = "permission_check"
+            _save_messages(conv, messages)
+            _save_pending(conv, {"type": "pin_verification"})
+            db.commit()
+            db.refresh(conv)
+            return AssistantResponse(
+                conversation_id=conv.id,
+                reply=reply,
+                language=language,
+                active_agent="permission_check",
+                intent="pin_verification",
+                engine="gemini" if is_gemini_configured() else "local_workflow",
+                action_taken="Access denied — valid Clinic PIN required",
+                pending_action={"type": "pin_verification"},
+                suggested_replies=["1234"],
+                messages=[ConversationMessage(**m) for m in messages],
+            )
+
+        # PIN verified! Now greet patient by name and unlock the conversation
+        lang_hi = language.lower() == "hindi"
+        reply = (
+            f"Dhanyavaad! Clinic PIN verify ho gaya. Kya main {patient.full_name} se baat kar raha hoon?"
+            if lang_hi
+            else f"Thank you! Your Clinic PIN is verified. Am I speaking with {patient.full_name}?"
+        )
+        record_trace(
+            db,
+            node_name="permission_check",
+            patient_id=patient.id,
+            session_id=conv.id,
+            intent="pin_verified",
+            output_summary="Clinic PIN verified — session unlocked",
+        )
+        log_audit(
+            db,
+            action="CLINIC_PIN_VERIFIED",
+            description=f"Voice/chat Clinic PIN verified on session #{conv.id} for {patient.full_name}.",
+            patient_id=patient.id,
+        )
+        messages.append({
+            "role": "assistant",
+            "text": reply,
+            "agent": "permission_check",
+            "timestamp": _now_hm(),
+            "intent": "pin_verified",
+            "action_taken": "Clinic PIN verified on server",
+        })
+        conv.active_agent = "permission_check"
+        _save_messages(conv, messages)
+        _save_pending(conv, {"type": "identity_check"})
+        db.commit()
+        db.refresh(conv)
+        return AssistantResponse(
+            conversation_id=conv.id,
+            reply=reply,
+            language=language,
+            active_agent="permission_check",
+            intent="pin_verified",
+            engine="gemini" if is_gemini_configured() else "local_workflow",
+            action_taken="Clinic PIN verified on server",
+            pending_action={"type": "identity_check"},
+            suggested_replies=(
+                ["Haan", "Monday ko nahi aa sakti. Tuesday ko kar do.", "OPD timing batao"]
+                if lang_hi
+                else ["Yes", "I cannot come. Please reschedule to Tuesday.", "Cardiology OPD info"]
+            ),
+            messages=[ConversationMessage(**m) for m in messages],
+        )
 
     initial_state: GraphState = {
         "conversation_id": conversation_id,

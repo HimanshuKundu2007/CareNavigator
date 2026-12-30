@@ -88,6 +88,9 @@ def test_step3_real_langgraph_nodes_and_replan(test_env):
 
     patil = db.query(models.Patient).filter_by(full_name="Mrs. Patil").first()
     start = start_central_agent(db, patil.id, language="English")
+    # Verify Clinic PIN on server before sharing/changing appointment info
+    pin_resp = run_central_agent(db, start.conversation_id, patil.id, "1234", language="English")
+    assert pin_resp.intent == "pin_verified"
     r1 = run_central_agent(db, start.conversation_id, patil.id, "Move to Tuesday please", language="English")
     assert r1.pending_action["type"] == "reschedule"
     offered_slot_id = r1.pending_action["new_slot_id"]
@@ -148,6 +151,8 @@ def test_step5_approved_instructions_and_service_finder(test_env):
 
     patil = db.query(models.Patient).filter_by(full_name="Mrs. Patil").first()
     start = start_central_agent(db, patil.id, language="English")
+    pin_resp = run_central_agent(db, start.conversation_id, patil.id, "1234", language="English")
+    assert pin_resp.intent == "pin_verified"
     resp = run_central_agent(db, start.conversation_id, patil.id, "Cardiology OPD info", language="English")
     assert resp.active_agent == "information"
     assert "Source:" in resp.reply and "Reviewed:" in resp.reply
