@@ -41,6 +41,11 @@ const PAGE_TIPS: Record<PageId, { title: string; tip: string; badge: string }> =
     tip: 'Click "Process Due Now" to trigger scheduled in-app reminders. SMS/voice reminders stay pending until a real provider confirms delivery.',
     badge: 'Scheduler Active',
   },
+  services: {
+    title: 'Approved Guides Only',
+    tip: 'Every hospital instruction here comes from the database with its source policy and review date. Sign in as Supervisor/Admin to publish new ones.',
+    badge: 'Verified Info',
+  },
   nurse: {
     title: 'Nurse Escalation Queue',
     tip: 'Real deadlines escalate overdue tickets to the supervisor automatically — unresolved cases are never auto-closed.',

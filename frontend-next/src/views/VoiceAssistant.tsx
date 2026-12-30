@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useSpeech } from '../hooks/useSpeech';
-import type { ConversationMessage, Patient } from '../types';
+import type { ConversationMessage, Patient, WhisperStatus } from '../types';
 import { VoiceWaveform } from '../components/VoiceWaveform';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -34,6 +34,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onDataChanged, o
   const [activeAgent, setActiveAgent] = useState<string>('Intake Agent');
   const [engine, setEngine] = useState<string>('');
   const [engineNotice, setEngineNotice] = useState<string | null>(null);
+  const [whisperStatus, setWhisperStatus] = useState<WhisperStatus | null>(null);
   const [suggestedReplies, setSuggestedReplies] = useState<string[]>([]);
   const [safetyAlertActive, setSafetyAlertActive] = useState(false);
 
@@ -67,6 +68,11 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onDataChanged, o
           setEngineNotice('Demo workflow mode active — add GEMINI_API_KEY in backend/.env for live Gemini API.');
         }
       })
+      .catch(() => {});
+
+    api
+      .getWhisperStatus()
+      .then((ws) => setWhisperStatus(ws))
       .catch(() => {});
   }, []);
 
@@ -357,6 +363,13 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({ onDataChanged, o
               <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>{speech.speechError}</span>
+              </div>
+            )}
+
+            {whisperStatus && (
+              <div className="p-2.5 rounded-lg bg-white border border-blue-100 text-[11px] text-[#1e3a5f]">
+                <strong>Whisper STT:</strong>{' '}
+                {whisperStatus.whisper_installed ? `Ready (${whisperStatus.backend})` : 'Not installed (Browser mic / text fallback active)'}
               </div>
             )}
           </div>

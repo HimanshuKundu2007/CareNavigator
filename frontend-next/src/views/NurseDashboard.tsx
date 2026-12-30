@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, ClipboardEdit, Plus } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardEdit, Clock, Plus } from 'lucide-react';
 import { api } from '../services/api';
 import type { CareTicket, Patient } from '../types';
 import { Modal } from '../components/Modal';
@@ -135,16 +135,34 @@ export const NurseDashboard: React.FC<NurseDashboardProps> = ({
             Review visit verifications, human escalations, safety alerts, and follow-up tickets.
           </p>
         </div>
-        <button
-          onClick={() => {
-            setNewTicket({ ...newTicket, patient_id: patients[0]?.id || 0, issue: '' });
-            setCreateOpen(true);
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563eb] text-white text-sm font-medium hover:bg-blue-700 shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          New Care Ticket
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={async () => {
+              try {
+                const res = await api.escalateOverdue();
+                onNotify(`Checked overdue deadlines: ${res.escalated} ticket(s) escalated to supervisor.`);
+                await load();
+                onDataChanged();
+              } catch (err) {
+                onNotify(err instanceof Error ? err.message : 'Escalation check failed', 'error');
+              }
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium hover:bg-amber-100"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            Check Overdue Now
+          </button>
+          <button
+            onClick={() => {
+              setNewTicket({ ...newTicket, patient_id: patients[0]?.id || 0, issue: '' });
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563eb] text-white text-sm font-medium hover:bg-blue-700 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            New Care Ticket
+          </button>
+        </div>
       </div>
 
       {/* Summary cards */}
@@ -221,9 +239,22 @@ export const NurseDashboard: React.FC<NurseDashboardProps> = ({
               </div>
 
               <div className="pt-3 border-t border-blue-50 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-slate-500 space-y-0.5">
                   <div>Assigned: <span className="font-medium text-[#1e3a5f]">{t.assigned_staff}</span></div>
-                  <div>Deadline: <span className="font-medium text-[#1e3a5f]">{t.deadline}</span></div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Clock className="w-3 h-3 text-slate-400" />
+                    <span>
+                      Due:{' '}
+                      <span className="font-medium text-[#1e3a5f]">
+                        {t.deadline_at ? new Date(t.deadline_at).toLocaleString() : t.deadline}
+                      </span>
+                    </span>
+                    {t.escalated_to_supervisor && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                        Escalated to Supervisor
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button

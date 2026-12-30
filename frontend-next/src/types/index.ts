@@ -5,6 +5,7 @@ export type PageId =
   | 'assistant'
   | 'calls'
   | 'reminders'
+  | 'services'
   | 'nurse'
   | 'conversations'
   | 'settings';
@@ -14,15 +15,18 @@ export interface Patient {
   patient_code?: string;
   full_name: string;
   phone: string;
+  role?: string;
   preferred_language: string;
   assigned_clinic: string;
   consent_status: string;
+  opted_out?: boolean;
   is_demo: boolean;
   created_at: string;
 }
 
 export interface Appointment {
   id: number;
+  request_id?: string | null;
   patient_id: number;
   patient_name?: string;
   patient_language?: string;
@@ -32,6 +36,8 @@ export interface Appointment {
   appointment_time: string;
   status: string;
   reminder_status: string;
+  proposed_slot_id?: number | null;
+  rebooking_status?: string;
   notes?: string;
   created_at: string;
 }
@@ -54,6 +60,9 @@ export interface CareTicket {
   issue: string;
   assigned_staff: string;
   deadline: string;
+  deadline_at?: string | null;
+  escalated_to_supervisor?: boolean;
+  supervisor_escalated_at?: string | null;
   priority: string;
   status: string;
   notes?: string;
@@ -240,5 +249,52 @@ export interface SchedulerStatus {
   apscheduler_installed: boolean;
   running: boolean;
   mode: string;
+}
+
+export interface StaffUser {
+  id: number;
+  full_name: string;
+  email: string;
+  role: 'nurse' | 'supervisor' | 'admin';
+}
+
+export interface AuthLoginResponse {
+  access_token: string;
+  token_type: string;
+  user: StaffUser;
+}
+
+export interface AgentTrace {
+  id: number;
+  session_id?: number | null;
+  patient_id?: number | null;
+  node_name: string;
+  intent?: string | null;
+  input_summary?: string | null;
+  output_summary?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ApprovedInstruction {
+  id: number;
+  topic: string;
+  department: string;
+  service_name: string;
+  content_en: string;
+  content_hi: string;
+  content?: string;
+  source: string;
+  review_date: string;
+  is_active: boolean;
+}
+
+export interface WhisperStatus {
+  whisper_installed: boolean;
+  backend?: string | null;
+  model: string;
+  tts: string;
+  fallback: string;
+  note: string;
 }
 

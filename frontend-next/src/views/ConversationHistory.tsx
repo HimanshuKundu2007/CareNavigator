@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { MessageSquare, Trash2 } from 'lucide-react';
+import { GitBranch, MessageSquare, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
-import type { AuditLog, Conversation } from '../types';
+import type { AgentTrace, AuditLog, Conversation } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 
 interface ConversationHistoryProps {
@@ -9,17 +9,34 @@ interface ConversationHistoryProps {
   refreshTick: number;
 }
 
+const NODE_COLORS: Record<string, string> = {
+  intake: 'bg-sky-50 text-sky-700 border-sky-200',
+  permission_check: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  appointment: 'bg-blue-50 text-blue-700 border-blue-200',
+  replan_slot: 'bg-amber-50 text-amber-800 border-amber-200',
+  information: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  reminder: 'bg-purple-50 text-purple-700 border-purple-200',
+  verification: 'bg-violet-50 text-violet-700 border-violet-200',
+  escalation: 'bg-rose-50 text-rose-700 border-rose-200',
+};
+
 export const ConversationHistory: React.FC<ConversationHistoryProps> = ({ onNotify, refreshTick }) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [tab, setTab] = useState<'transcripts' | 'audit'>('transcripts');
+  const [traces, setTraces] = useState<AgentTrace[]>([]);
+  const [tab, setTab] = useState<'transcripts' | 'traces' | 'audit'>('transcripts');
   const [selected, setSelected] = useState<Conversation | null>(null);
 
   const load = async () => {
     try {
-      const [cRes, aRes] = await Promise.all([api.getConversations(), api.getAuditLogs(100)]);
+      const [cRes, aRes, tRes] = await Promise.all([
+        api.getConversations(),
+        api.getAuditLogs(100),
+        api.getTraces(120),
+      ]);
       setConversations(cRes);
       setAuditLogs(aRes);
+      setTraces(tRes);
       if (cRes.length > 0 && !selected) setSelected(cRes[0]);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load history', 'error');
@@ -45,21 +62,30 @@ export const ConversationHistory: React.FC<ConversationHistoryProps> = ({ onNoti
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-[#0f2942]">Conversation History & Audit Log</h2>
-          <p className="text-sm text-slate-600">Full transcripts and verified database operation logs.</p>
+          <h2 className="text-2xl font-bold text-[#0f2942]">Conversation History, Traces & Audit Log</h2>
+          <p className="text-sm text-slate-600">Full transcripts, LangGraph node traces, and verified database audit logs.</p>
         </div>
         <div className="flex rounded-xl bg-white border border-blue-100 p-1">
           <button
             onClick={() => setTab('transcripts')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
               tab === 'transcripts' ? 'bg-[#2563eb] text-white' : 'text-[#1e3a5f]'
             }`}
           >
             Transcripts ({conversations.length})
           </button>
           <button
+            onClick={() => setTab('traces')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 ${
+              tab === 'traces' ? 'bg-[#2563eb] text-white' : 'text-[#1e3a5f]'
+            }`}
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            Agent Traces ({traces.length})
+          </button>
+          <button
             onClick={() => setTab('audit')}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
               tab === 'audit' ? 'bg-[#2563eb] text-white' : 'text-[#1e3a5f]'
             }`}
           >
@@ -124,7 +150,7 @@ export const ConversationHistory: React.FC<ConversationHistoryProps> = ({ onNoti
                         {selected.patient_name} — Session #{selected.id}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Language: {selected.language} • Last agent: {selected.active_agent || 'Intake Agent'}
+                        Language: {selected.language} • Last node: {selected.active_agent || 'intake'}
                       </p>
                     </div>
                     <StatusBadge value={selected.status} />
@@ -156,6 +182,50 @@ export const ConversationHistory: React.FC<ConversationHistoryProps> = ({ onNoti
             </div>
           </div>
         )
+      ) : tab === 'traces' ? (
+        <div className="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
+          {traces.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No LangGraph traces yet. Send a message in AI Voice Assistant to see live node transitions.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-[#f5f9ff] border-b border-blue-100">
+                  <tr className="text-left text-xs font-semibold text-[#1e3a5f]">
+                    <th className="px-5 py-3">Time</th>
+                    <th className="px-5 py-3">Session</th>
+                    <th className="px-5 py-3">LangGraph Node</th>
+                    <th className="px-5 py-3">Intent</th>
+                    <th className="px-5 py-3">Output Summary</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-blue-50">
+                  {traces.map((tr) => {
+                    const nodeCls = NODE_COLORS[tr.node_name] || 'bg-slate-50 text-slate-700 border-slate-200';
+                    return (
+                      <tr key={tr.id} className="hover:bg-[#f8fbff]">
+                        <td className="px-5 py-3 text-xs text-slate-500 whitespace-nowrap">
+                          {new Date(tr.created_at).toLocaleTimeString()}
+                        </td>
+                        <td className="px-5 py-3 text-xs font-mono text-slate-600">
+                          {tr.session_id ? `#${tr.session_id}` : '—'}
+                        </td>
+                        <td className="px-5 py-3">
+                          <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold border ${nodeCls}`}>
+                            {tr.node_name}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3 text-xs font-mono text-blue-700">{tr.intent || '—'}</td>
+                        <td className="px-5 py-3 text-xs text-[#1e3a5f]">{tr.output_summary || tr.input_summary || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="bg-white rounded-2xl border border-blue-100 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
@@ -191,4 +261,3 @@ export const ConversationHistory: React.FC<ConversationHistoryProps> = ({ onNoti
     </div>
   );
 };
-

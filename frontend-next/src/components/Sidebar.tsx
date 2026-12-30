@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   BellRing,
+  BookOpenCheck,
   CalendarDays,
   History,
   LayoutDashboard,
@@ -29,6 +30,7 @@ const NAV_ITEMS: { id: PageId; label: string; icon: React.FC<{ className?: strin
   { id: 'assistant', label: 'AI Voice Assistant', icon: Mic },
   { id: 'calls', label: 'Call Management', icon: PhoneCall },
   { id: 'reminders', label: 'Smart Reminders', icon: BellRing },
+  { id: 'services', label: 'Services & Guides', icon: BookOpenCheck },
   { id: 'nurse', label: 'Nurse Dashboard', icon: Stethoscope },
   { id: 'conversations', label: 'Conversation History', icon: History },
   { id: 'settings', label: 'Settings', icon: Settings },

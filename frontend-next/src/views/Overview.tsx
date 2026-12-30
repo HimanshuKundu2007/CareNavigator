@@ -89,25 +89,31 @@ export const Overview: React.FC<OverviewProps> = ({ onNavigate, refreshTick }) =
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-[#0f2942]">Overview Dashboard</h2>
-          <p className="text-sm text-slate-600">Live hospital follow-up metrics from {dbLabel}</p>
+      {/* Sleek Hero Banner matching CareBot */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#0b2545] via-[#134074] to-[#2563eb] text-white p-6 lg:p-7 shadow-md flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
+        <div className="relative z-10 max-w-xl">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-sky-300">
+            Smarter Follow-ups. Better Care.
+          </p>
+          <h2 className="text-2xl lg:text-3xl font-bold mt-1">Overview Dashboard</h2>
+          <p className="text-sm text-blue-100 mt-1.5">
+            Live hospital follow-up metrics from <strong>{dbLabel}</strong> • Orchestrated with LangGraph & Gemini.
+          </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5">
           <button
             onClick={load}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-sm font-medium text-[#1e3a5f] hover:bg-[#eef5ff] transition"
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-sm font-medium text-white backdrop-blur-sm transition"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
           <button
             onClick={() => onNavigate('assistant')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563eb] text-white text-sm font-medium hover:bg-blue-700 shadow-sm transition"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#0f2942] text-sm font-semibold hover:bg-blue-50 shadow-sm transition"
           >
-            <Mic className="w-4 h-4" />
-            Launch AI Voice Assistant
+            <Mic className="w-4 h-4 text-blue-600" />
+            Start Mrs. Patil Demo
           </button>
         </div>
       </div>

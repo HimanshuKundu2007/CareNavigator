@@ -270,6 +270,43 @@ export const Appointments: React.FC<AppointmentsProps> = ({ onDataChanged, onNot
                     </td>
                     <td className="px-5 py-3.5">
                       <StatusBadge value={a.status} />
+                      {a.rebooking_status === 'awaiting_patient_confirmation' && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded">
+                            Awaiting patient confirmation
+                          </span>
+                          <button
+                            onClick={async () => {
+                              try {
+                                const upd = await api.confirmRebook(a.id, true);
+                                onNotify(`Confirmed rebooking for #${upd.id} -> ${upd.appointment_date} ${upd.appointment_time}`);
+                                await load();
+                                onDataChanged();
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Confirm rebook failed', 'error');
+                              }
+                            }}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                          >
+                            Confirm Slot
+                          </button>
+                          <button
+                            onClick={async () => {
+                              try {
+                                await api.confirmRebook(a.id, false);
+                                onNotify(`Patient declined proposed slot for #${a.id}.`);
+                                await load();
+                                onDataChanged();
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Decline failed', 'error');
+                              }
+                            }}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
                       <StatusBadge value={a.reminder_status} />

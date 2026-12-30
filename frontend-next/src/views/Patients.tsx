@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Eye, KeyRound, Pencil, Plus, Search, ShieldOff, Trash2 } from 'lucide-react';
 import { api } from '../services/api';
 import type { Patient, PatientDetail } from '../types';
 import { Modal } from '../components/Modal';
@@ -29,6 +29,8 @@ export const Patients: React.FC<PatientsProps> = ({ onDataChanged, onNotify }) =
 
   const [detail, setDetail] = useState<PatientDetail | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null);
+  const [pinTarget, setPinTarget] = useState<Patient | null>(null);
+  const [pinValue, setPinValue] = useState('');
 
   const load = async (q = search) => {
     setLoading(true);
@@ -194,9 +196,40 @@ export const Patients: React.FC<PatientsProps> = ({ onDataChanged, onNotify }) =
                     <td className="px-5 py-3.5">{p.assigned_clinic}</td>
                     <td className="px-5 py-3.5">
                       <StatusBadge value={p.consent_status} />
+                      {p.opted_out && (
+                        <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                          Opted Out
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => {
+                            setPinTarget(p);
+                            setPinValue('');
+                          }}
+                          className="p-2 rounded-lg text-indigo-700 hover:bg-indigo-50"
+                          title="Verify Clinic PIN (demo: 1234)"
+                        >
+                          <KeyRound className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await api.setPatientOptOut(p.id, !p.opted_out);
+                              onNotify(`${p.full_name} is now ${!p.opted_out ? 'opted out' : 'opted in'}.`);
+                              await load();
+                              onDataChanged();
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : 'Opt-out update failed', 'error');
+                            }
+                          }}
+                          className={`p-2 rounded-lg ${p.opted_out ? 'text-emerald-700 hover:bg-emerald-50' : 'text-amber-700 hover:bg-amber-50'}`}
+                          title={p.opted_out ? 'Opt patient back in' : 'Opt patient out of automated calls/reminders'}
+                        >
+                          <ShieldOff className="w-4 h-4" />
+                        </button>
                         <button
                           onClick={() => openDetail(p.id)}
                           className="p-2 rounded-lg text-blue-700 hover:bg-[#eef5ff]"
@@ -382,6 +415,50 @@ export const Patients: React.FC<PatientsProps> = ({ onDataChanged, onNotify }) =
               )}
             </div>
           </div>
+        )}
+      </Modal>
+
+      {/* Verify Clinic PIN Modal */}
+      <Modal
+        open={Boolean(pinTarget)}
+        title={pinTarget ? `Verify Clinic PIN — ${pinTarget.full_name}` : ''}
+        onClose={() => setPinTarget(null)}
+        maxWidth="max-w-sm"
+      >
+        {pinTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await api.verifyClinicPin(pinTarget.id, pinValue);
+                onNotify(`Clinic PIN verified for ${pinTarget.full_name}.`);
+                setPinTarget(null);
+              } catch (err) {
+                onNotify(err instanceof Error ? err.message : 'Invalid Clinic PIN', 'error');
+              }
+            }}
+            className="space-y-4"
+          >
+            <p className="text-xs text-slate-600">
+              Demo fictional patients use Clinic PIN <strong className="font-mono">1234</strong>.
+            </p>
+            <input
+              required
+              type="password"
+              value={pinValue}
+              onChange={(e) => setPinValue(e.target.value)}
+              placeholder="Enter 4-digit Clinic PIN"
+              className="w-full px-3.5 py-2 rounded-xl border border-blue-200 text-sm font-mono tracking-widest"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPinTarget(null)} className="px-4 py-2 rounded-xl border border-blue-200 text-sm">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-[#2563eb] text-white text-sm font-medium hover:bg-blue-700">
+                Verify PIN
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
 
