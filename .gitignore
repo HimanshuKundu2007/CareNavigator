@@ -21,6 +21,7 @@ dist/
 frontend/dist/
 .next/
 frontend-next/.next/
+frontend-next/out/
 frontend-next/node_modules/
 *.tsbuildinfo
 
